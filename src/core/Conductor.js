@@ -15,11 +15,12 @@ function setPlaybackSession() {
   }
 }
 
-// 0.1 s of 8-bit mono silence as a WAV blob URL (for the iOS unlock element)
+// 0.1 s of 8-bit mono silence as a WAV blob URL (for the iOS unlock element), at the context's sample
+// rate so playing it never makes iOS switch the hardware rate under Web Audio
 let _silentUrl = null;
-function silentWavUrl() {
+function silentWavUrl(rate) {
   if (_silentUrl) return _silentUrl;
-  const n = 800;
+  const n = Math.round(rate / 10);
   const b = new DataView(new ArrayBuffer(44 + n));
   const str = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
   str(0, 'RIFF');
@@ -28,8 +29,8 @@ function silentWavUrl() {
   b.setUint32(16, 16, true);
   b.setUint16(20, 1, true); // PCM
   b.setUint16(22, 1, true); // mono
-  b.setUint32(24, 8000, true);
-  b.setUint32(28, 8000, true);
+  b.setUint32(24, rate, true);
+  b.setUint32(28, rate, true);
   b.setUint16(32, 1, true);
   b.setUint16(34, 8, true);
   str(36, 'data');
@@ -133,7 +134,7 @@ export class Conductor {
     // category, so the silent switch no longer mutes us; it plays silence on a loop
     if (!this._unlockEl) {
       const a = (this._unlockEl = document.createElement('audio'));
-      a.src = silentWavUrl();
+      a.src = silentWavUrl(this.ctx?.sampleRate ?? 48000);
       a.loop = true;
       a.setAttribute('playsinline', '');
       a.play().catch(() => {});
@@ -221,6 +222,9 @@ export class Conductor {
   setMuffle(amount) {
     const f = 22000 * Math.pow(400 / 22000, Math.min(Math.max(amount, 0), 1));
     if (!Number.isFinite(f)) return console.warn('setMuffle non-finite', amount);
+    // called every frame: only schedule a change (a pile of automation events makes mobile Safari crackle)
+    if (Math.abs(Math.log(f / (this._muffleF ?? 0.001))) < 0.01) return;
+    this._muffleF = f;
     this.filter.frequency.setTargetAtTime(f, this.ctx.currentTime, 0.08);
   }
 
@@ -237,6 +241,8 @@ export class Conductor {
   // bass layer level (1 = as in the original track; >1 = short boost on a caught record)
   setBass(level) {
     if (!Number.isFinite(level)) return console.warn('setBass non-finite', level);
+    if (Math.abs(level - (this._bass ?? -1)) < 0.003) return; // see setMuffle
+    this._bass = level;
     this.bassGain.gain.setTargetAtTime(level, this.ctx.currentTime, 0.05);
   }
 

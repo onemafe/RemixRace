@@ -1,0 +1,169 @@
+// Life around the bridge in the break:
+//   yacht      : a neon-lit yacht cruising on the sea to our left; its string lights dance on the hats
+//   lighthouse : a lighthouse on a rock far ahead-right; its beam sweeps one full turn per bar
+//   train      : a night train on a viaduct parallel to the bridge that overtakes us; windows flash
+//                on the off-beat hats
+// All positions are functions of song position (seek-safe).
+import * as THREE from 'three';
+import { bendMaterial } from '../render/bend.js';
+import { glowMat, makeSearchlightMaterial } from './Factories.js';
+import { PropRow } from './road.js';
+
+const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
+const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
+
+const TRAIN_X = 46;
+const TRAIN_CARS = 7;
+const CAR_L = 22;
+const VIA_Y = 8; // viaduct deck above the water: our bridge climbs past it (and the train) up the hump
+
+export class BridgeLife {
+  constructor(scene, map, biomes) {
+    this.map = map;
+    const b = biomes.byId('bridge');
+    this.s0 = b.s0;
+    this.s1 = b.s1;
+    this.B = b.beat; // break start beat
+    this.root = new THREE.Group();
+    scene.add(this.root);
+
+    // ---------------------------------------------------------------- yacht
+    const yacht = new THREE.Group();
+    const hullMat = std({ color: 0xe8e6ee, roughness: 0.35, metalness: 0.2 });
+    const darkMat = std({ color: 0x15161e, roughness: 0.2, metalness: 0.6 });
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(7, 2.2, 28), hullMat);
+    hull.position.y = 0.4;
+    const bow = new THREE.Mesh(new THREE.ConeGeometry(3.5, 9, 4, 1).rotateX(-Math.PI / 2).rotateZ(Math.PI / 4).scale(1, 0.45, 1), hullMat);
+    bow.position.set(0, 0.6, -18.5);
+    const deck1 = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.2, 16), hullMat);
+    deck1.position.set(0, 2.6, 2);
+    const glass1 = new THREE.Mesh(new THREE.BoxGeometry(5.7, 1.0, 14), darkMat);
+    glass1.position.set(0, 2.7, 2);
+    const deck2 = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.8, 9), hullMat);
+    deck2.position.set(0, 4.6, 3);
+    const glass2 = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.8, 7.6), darkMat);
+    glass2.position.set(0, 4.7, 3);
+    const mast = new THREE.Mesh(new THREE.BoxGeometry(0.25, 7, 0.25), darkMat);
+    mast.position.set(0, 9, 1);
+    yacht.add(hull, bow, deck1, glass1, deck2, glass2, mast);
+    // underwater glow + string lights from bow to mast to stern
+    const under = new THREE.Mesh(new THREE.PlaneGeometry(14, 40).rotateX(-Math.PI / 2), glowMat(0x3de8ff, 0.5, { transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
+    under.position.y = -0.6;
+    yacht.add(under);
+    this.yachtLights = [];
+    const bulb = new THREE.SphereGeometry(0.22, 6, 4);
+    const cols = [0xff4fa3, 0xffcf5a, 0x3de8ff, 0x9a6bff];
+    const pts = [];
+    for (let k = 0; k <= 12; k++) pts.push(new THREE.Vector3(0, 1.6 + (k / 12) * 10.8, -20 + (k / 12) * 21));
+    for (let k = 1; k <= 10; k++) pts.push(new THREE.Vector3(0, 12.4 - (k / 10) * 10.8, 1 + (k / 10) * 13));
+    pts.forEach((p, k) => {
+      const m = glowMat(cols[k % cols.length], 2);
+      const o = new THREE.Mesh(bulb, m);
+      o.position.copy(p);
+      yacht.add(o);
+      this.yachtLights.push({ m, k });
+    });
+    yacht.rotation.y = 0.12;
+    this.yacht = yacht;
+    this.root.add(yacht);
+
+    // ---------------------------------------------------------------- lighthouse
+    const lh = new THREE.Group();
+    const rock = new THREE.Mesh(new THREE.ConeGeometry(22, 14, 7).translate(0, 4, 0), std({ color: 0x2c2f40, roughness: 0.95, flatShading: true }));
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.8, 30, 12).translate(0, 26, 0), std({ color: 0xece8e4, roughness: 0.6 }));
+    const band1 = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.5, 4, 12).translate(0, 20, 0), std({ color: 0xc8283c, roughness: 0.5 }));
+    const band2 = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 3.05, 4, 12).translate(0, 32, 0), std({ color: 0xc8283c, roughness: 0.5 }));
+    this.lamp = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.0, 3, 10).translate(0, 42.5, 0), glowMat(0xfff1c9, 3));
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(2.8, 3, 10).translate(0, 45.5, 0), std({ color: 0x1a1b22 }));
+    lh.add(rock, tower, band1, band2, this.lamp, cap);
+    // the beam: a long cone from the lamp, rotating about the tower axis (+ a short back beam)
+    this.beamPivot = new THREE.Group();
+    this.beamPivot.position.y = 42.5;
+    this.beamMat = makeSearchlightMaterial();
+    this.beamMat.uniforms.uColor.value.set(0xfff1c9);
+    const beamGeo = new THREE.CylinderGeometry(26, 1.6, 520, 20, 1, true).translate(0, 260, 0).rotateZ(-Math.PI / 2 + 0.03);
+    const beam = new THREE.Mesh(beamGeo, this.beamMat);
+    const beam2 = beam.clone();
+    beam2.rotation.y = Math.PI;
+    this.beamPivot.add(beam, beam2);
+    lh.add(this.beamPivot);
+    this.lighthouse = lh;
+    this.lhS = this.s1 - 60;
+    this.root.add(lh);
+
+    // ---------------------------------------------------------------- train viaduct + train
+    const viaMat = std({ color: 0x5c5e6c, roughness: 0.8 });
+    this.piers = new PropRow({
+      parts: [new THREE.BoxGeometry(2.4, 20, 2.4).translate(0, -9.6, 0), new THREE.BoxGeometry(6.5, 0.9, 24.2).translate(0, 0.0, 0), new THREE.BoxGeometry(0.15, 0.6, 24.2).translate(-3.1, 0.75, 0)],
+      materials: [viaMat, viaMat, glowMat(0x7dffd8, 0.8)],
+      max: 30,
+      spacing: 24,
+      place: (i, v, o) => {
+        const s = i * 24;
+        if (s < this.s0 - 40 || s > this.s1 + 40) return false;
+        o.position.set(TRAIN_X, VIA_Y, 0);
+        return true;
+      },
+    });
+    for (const m of this.piers.meshes) this.root.add(m);
+
+    const train = new THREE.Group();
+    const bodyMat = std({ color: 0xd9dbe6, roughness: 0.35, metalness: 0.5 });
+    const stripe = glowMat(0xff4fa3, 1.6);
+    this.winMat = glowMat(0xffe2b8, 1);
+    for (let c = 0; c < TRAIN_CARS; c++) {
+      const z = c * (CAR_L + 1);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(3.1, 3.8, CAR_L), bodyMat);
+      body.position.set(0, 2.75, z);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(3.16, 1.0, CAR_L - 2), this.winMat);
+      win.position.set(0, 3.1, z);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(3.18, 0.15, CAR_L), stripe);
+      band.position.set(0, 1.6, z);
+      train.add(body, win, band);
+    }
+    // a sloped nose on the lead car with a headlight
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(3.1, 3.0, 4).translate(0, 0, -2), bodyMat);
+    nose.position.set(0, 2.35, -CAR_L / 2);
+    nose.rotation.x = -0.35;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.3, 0.2), glowMat(0xffffff, 4));
+    head.position.set(0, 1.8, -CAR_L / 2 - 3.6);
+    train.add(nose, head);
+    train.position.set(TRAIN_X, VIA_Y, 0);
+    this.train = train;
+    this.root.add(train);
+
+    this.root.traverse((o) => {
+      o.frustumCulled = false;
+      if (o.isMesh) o.castShadow = false;
+    });
+  }
+
+  update(t, D, beat, fx, dummy) {
+    const vis = D > this.s0 - 600 && D < this.s1 + 300;
+    this.root.visible = vis;
+    if (!vis) return;
+    this.piers.update(D, dummy);
+
+    // yacht: anchored in the middle of the bridge, gliding forward slowly, on the left
+    const ys = this.s0 + (this.s1 - this.s0) * 0.45 + (t - this.map.timeAtBeat(this.B)) * 6;
+    this.yacht.position.set(-95, -1.4 + Math.sin(t * 1.3) * 0.15, D - ys);
+    this.yacht.rotation.z = Math.sin(t * 0.9) * 0.02;
+    for (const { m, k } of this.yachtLights) {
+      // chase pattern stepping on every beat + flash on the off-beat hats
+      const on = (k + Math.floor(beat)) % 3 === 0 ? 1 : 0.35;
+      m.color.copy(m.userData.baseColor).multiplyScalar(1.2 * on + fx.hat * 3);
+    }
+
+    // lighthouse: far ahead to the right, one turn per bar
+    this.lighthouse.position.set(260, -6, D - this.lhS - 260);
+    this.beamPivot.rotation.y = -(beat / 4) * Math.PI * 2;
+    this.beamMat.uniforms.uI.value = 0.55 + fx.pulse * 0.25;
+
+    // train: comes up from behind and overtakes us (beats B+16 .. B+40), front relative to us
+    const k = ss(this.B + 16, this.B + 40, beat);
+    const front = THREE.MathUtils.lerp(220, -420, k); // world z of the nose (+ behind us)
+    this.train.visible = beat > this.B + 14 && beat < this.B + 42;
+    this.train.position.z = front + CAR_L / 2;
+    this.winMat.color.copy(this.winMat.userData.baseColor).multiplyScalar(0.9 + fx.hat * 2.5);
+  }
+}

@@ -1,0 +1,612 @@
+// The road and everything along it. Positions are a pure function of travelled distance D, so the
+// world can be rebuilt for any song time (seek) without state. The player sits at z = 0 and the world
+// slides toward +Z; an object located at road distance s is drawn at z = D - s.
+import * as THREE from 'three';
+import { bendUniforms, elev } from '../render/bend.js';
+import { PALETTE } from './palette.js';
+import {
+  createMaterials,
+  makeLampParts,
+  makePalmParts,
+  makeReflectorParts,
+  PARK_X,
+  makeSearchlightMaterial,
+  makeSearchlightBeam,
+  makeTower,
+  radialTexture,
+  neon,
+  setGlow,
+} from './Factories.js';
+
+import { LANES, LANE_W, ROAD_HALF, laneX, AHEAD, BEHIND, STRIP_LEN, hash, PropRow } from './road.js';
+import { PowerLines } from './PowerLines.js';
+import { Biomes } from './Biomes.js';
+import { Ground } from './Ground.js';
+import { createLocationProps, makePortal } from './LocationProps.js';
+import { Atmosphere } from './Atmosphere.js';
+import { makeRoadMaterial } from './RoadMaterial.js';
+import { Billboards } from './Billboards.js';
+import { makeGasStation } from './GasStation.js';
+import { makeEndLot } from './EndLot.js';
+import { Mountains } from './Mountains.js';
+import { LightSweep } from './LightSweep.js';
+import { BridgeHarp } from './BridgeHarp.js';
+import { BridgeLife } from './BridgeLife.js';
+import { Clouds } from './Clouds.js';
+import { SkyLife } from './SkyLife.js';
+import { Birds } from './Birds.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { bendMaterial } from '../render/bend.js';
+
+export { LANES, LANE_W, ROAD_HALF, laneX, hash };
+
+export class World {
+  constructor(scene, renderer, map) {
+    this.scene = scene;
+    this.map = map;
+    this.mats = createMaterials();
+    this.mats.skyline = new THREE.MeshBasicMaterial({ color: 0x0a0818, fog: false });
+    this.dummy = new THREE.Object3D();
+    this.dummy.userData = {};
+
+    // Parking lots: start at s = 0, end where the song brings the car to rest.
+    this.lotZones = [
+      [-60, 90],
+      [map.endDistance - 120, map.endDistance + 60],
+    ];
+
+    this.biomes = new Biomes(map);
+    // the bridge is a hump: up over ~500 m, a plateau for the orbit shot with the pink car, then down
+    // into the build-up before drop 2 (render/bend.js elev)
+    const br = this.biomes.byId('bridge');
+    elev.setProfile(br.s0 + 100, br.s0 + 560, br.s1 - 360, br.s1 - 20, 30);
+    this._curve = 1;
+    this._lastD = 0;
+
+    this._sky(renderer);
+    this._skyPieces();
+    this.clouds = new Clouds(scene);
+    this._ground();
+    this._props();
+    this._lots();
+    this._portals();
+    this.powerLines = new PowerLines(scene, this.mats, map, this.biomes);
+    this.atmo = new Atmosphere(this, renderer);
+    this._loadEnvModels();
+    this.billboards = new Billboards(scene, map, this.biomes, this.mats);
+    this.mountains = new Mountains(this);
+    this.harp = new BridgeHarp(scene, map, this.biomes);
+    this.bridgeLife = new BridgeLife(scene, map, this.biomes);
+    this.skyLife = new SkyLife(this, map);
+    this.birds = new Birds(this, map);
+    // shadow casters / receivers (see render/Shadows.js)
+    for (const row of [this.palms, this.lamps, this.reflectors, this.powerLines.poles, this.locRows.rails]) for (const m of row.meshes) m.castShadow = true;
+    // (glow / transparent pieces — light pools, signs, glass — don't cast: a flat pool would shadow the ground)
+    for (const lot of [this.startLot, this.endLot]) {
+      lot.traverse((o) => {
+        if (!o.isMesh) return;
+        const m = [].concat(o.material)[0];
+        o.castShadow = !(m.transparent || m.isMeshBasicMaterial);
+        o.receiveShadow = true;
+      });
+    }
+    for (const b of this.billboards.boards) b.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    // moving highlights: the car passes under real point lights at each street lamp / tunnel light
+    this.dawnOff = this.dawnOff.bind(this);
+    this.lampLights = new LightSweep(scene, 0xffe6c8, 2, 32, 26, (i, v) => {
+      const s = i * 32 + v * 16;
+      return this.inLot(s, v === 0 ? 1 : -1) || !this.biomes.at(s).lamps ? null : { s, x: (v === 0 ? 1 : -1) * 9.6, y: 7.8 };
+    });
+    const tun = this.biomes.byId('tunnel');
+    this.tunnelLights = new LightSweep(scene, 0xffa040, 1, 12, 16, (i) => {
+      const s = i * 12 + 6;
+      return s > tun.s0 + 4 && s < tun.s1 - 4 ? { s, x: 0, y: 7.2 } : null;
+    });
+  }
+
+  // Once we're parked, the lamps go out one per beat, starting next to our stall and running away
+  // along the road both ways (street lamps, lot and boardwalk lamps). 1 = on, 0 = off.
+  dawnOff(s, beat) {
+    const off = this.map.stopBeat + 4 + Math.floor(Math.abs(s - this.map.endDistance) / 16);
+    const d = (beat - off) * 8;
+    return d < 0 ? 1 : d < DAWN_STUTTER.length ? DAWN_STUTTER[Math.floor(d)] : 0;
+  }
+
+  inLot(s, side) {
+    if (side < 0) return false; // lots are on the right
+    for (const [a, b] of this.lotZones) if (s > a && s < b) return true;
+    return false;
+  }
+
+  _sky(renderer) {
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        top: { value: new THREE.Color(PALETTE.skyTop) },
+        mid: { value: new THREE.Color(PALETTE.skyMid) },
+        horizon: { value: new THREE.Color(PALETTE.horizon) },
+        glow: { value: 1 },
+        sunDir: { value: new THREE.Vector3(0, -1, 0) },
+        sunCol: { value: new THREE.Color(0xffb070) },
+        sunAmt: { value: 0 },
+        flash: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          gl_Position = p.xyww;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 top, mid, horizon, sunDir, sunCol; uniform float glow, sunAmt, flash;
+        varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir);
+          float h = d.y;
+          vec3 c = mix(mid, top, smoothstep(0.05, 0.55, h));
+          c = mix(c, horizon * glow, pow(1.0 - clamp(abs(h) * 4.0, 0.0, 1.0), 3.0) * 0.55);
+          float sd = max(dot(d, sunDir), 0.0);
+          c += sunCol * (pow(sd, 5.0) * 0.55 + pow(sd, 40.0) * 0.8) * sunAmt;
+          c += vec3(0.55, 0.6, 0.85) * flash * (0.35 + 0.65 * smoothstep(-0.05, 0.5, h)); // lightning
+          gl_FragColor = vec4(c, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.skyMat = skyMat;
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), skyMat);
+    this.sky.renderOrder = -2;
+    this.scene.add(this.sky);
+
+    // Environment map from the sky so the car body picks up the pink horizon.
+    const envScene = new THREE.Scene();
+    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMat));
+    this.envScene = envScene;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    this.scene.environment = pmrem.fromScene(envScene, 0.02).texture;
+    this.scene.environmentIntensity = 0.6;
+    pmrem.dispose();
+
+    // stars
+    const n = 900;
+    const pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const th = hash(i, 7) * Math.PI * 2;
+      const ph = 0.04 + hash(i, 8) * 0.9;
+      pos.set([Math.cos(th) * Math.cos(ph) * 850, Math.sin(ph) * 850, Math.sin(th) * Math.cos(ph) * 850], i * 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true }));
+    this.stars.renderOrder = -1.7; // behind the distant ridges too
+    this.scene.add(this.stars);
+
+    this.scene.fog = new THREE.Fog(PALETTE.fog, 110, AHEAD - 10);
+    this.hemi = new THREE.HemisphereLight(0x6b4cff, 0x0a0614, 0.5);
+    this.keyLight = new THREE.DirectionalLight(0xb9c4ff, 0.35); // moon at night, sun at dawn
+    this.keyLight.position.set(-30, 60, -80);
+    this.scene.add(this.hemi, this.keyLight);
+  }
+
+  // Far set pieces that ride with the camera (they read as "at the horizon").
+  _skyPieces() {
+    this.skyRig = new THREE.Group();
+    this.scene.add(this.skyRig);
+
+    // Moon + halo: the bass.
+    // cool, dimmer moon with maria and craters (procedural canvas texture)
+    // (no depth write: the cloud deck, drawn at the far plane, must be able to cover it)
+    const moonMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.78, 0.84, 0.98), map: moonTexture(), fog: false, transparent: true, depthWrite: false });
+    this.moon = new THREE.Mesh(new THREE.CircleGeometry(26, 48), moonMat);
+    this.moon.position.set(-170, 95, -780);
+    this.moon.lookAt(0, 0, 0);
+    this.haloMat = new THREE.MeshBasicMaterial({
+      color: PALETTE.neonPink,
+      map: radialTexture(),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    });
+    this.halo = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), this.haloMat);
+    this.halo.position.copy(this.moon.position).multiplyScalar(1.01);
+    this.halo.lookAt(0, 0, 0);
+    // drawn before the distant ridges (renderOrder -1, transparent, no depth write) so the moon and
+    // its halo sit behind the mountains instead of on top of them
+    this.halo.renderOrder = -1.6;
+    this.moon.renderOrder = -1.5;
+    this.skyRig.add(this.halo, this.moon);
+
+    // Sun: rises over the sea in the outro.
+    this.sun = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.45, 0.85), fog: false, depthWrite: false }));
+    this.sunHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xffa060,
+      map: radialTexture(),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    });
+    this.sunHalo = new THREE.Mesh(new THREE.PlaneGeometry(360, 360), this.sunHaloMat);
+    this.skyRig.add(this.sunHalo, this.sun);
+
+    // Skyline towers with red beacons: the off-beat hats.
+    this.beacons = [];
+    const beaconMat = (k) => {
+      const m = new THREE.MeshBasicMaterial({ color: 0xff2a3a, fog: false });
+      m.userData.k = k;
+      return m;
+    };
+    const towers = [
+      [-420, 120],
+      [-360, 80],
+      [-300, 150],
+      [-250, 95],
+      [260, 110],
+      [330, 170],
+      [400, 90],
+    ];
+    towers.forEach(([x, h], k) => {
+      const t = makeTower(h + 40, this.mats);
+      t.position.set(x, -40, -720 + (k % 3) * 25);
+      const b = new THREE.Mesh(new THREE.SphereGeometry(2.6, 10, 8), beaconMat(k));
+      b.position.y = h * 1.25 + 1 + 40;
+      t.add(b);
+      this.beacons.push(b);
+      this.skyRig.add(t);
+    });
+
+    // Searchlights behind the horizon: the kick + bar changes.
+    this.beamMats = [];
+    this.beams = [];
+    const bases = [-380, -230, -90, 120, 250, 390];
+    bases.forEach((x, k) => {
+      const mat = makeSearchlightMaterial();
+      const beam = makeSearchlightBeam(mat);
+      beam.position.set(x, -5, -700);
+      beam.userData.k = k;
+      this.beams.push(beam);
+      this.beamMats.push(mat);
+      this.skyRig.add(beam);
+    });
+  }
+
+  _ground() {
+    // Long strips that ride with the player; many Z segments so the bend shader can curve them.
+    const zc = -(AHEAD - BEHIND) / 2;
+    const segs = 160;
+    this.ground = new Ground(this.scene, this.biomes);
+    this.roadMat = makeRoadMaterial();
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2 + 1.2, STRIP_LEN, 1, segs).rotateX(-Math.PI / 2), this.roadMat);
+    road.position.set(0, 0, zc);
+    road.frustumCulled = false;
+    road.receiveShadow = true;
+    this.road = road;
+    this.scene.add(road);
+  }
+
+  _props() {
+    const map = this.map;
+
+    // lane dashes: 4 dividers
+    this.dashes = new PropRow({
+      parts: [new THREE.BoxGeometry(0.16, 0.03, 3.2)],
+      materials: [neon.white],
+      max: 4 * 60,
+      spacing: 9,
+      variants: 4,
+      place: (i, v, o) => {
+        o.position.set(laneX(v) + LANE_W / 2, 0.015, 0);
+        return true;
+      },
+    });
+
+    // neon road edges as short segments: a light wave runs forward along them on every kick
+    this.edges = new PropRow({
+      parts: [new THREE.BoxGeometry(0.28, 0.06, 5.6)],
+      materials: [neon.edge],
+      max: 2 * 90,
+      spacing: 6,
+      variants: 2,
+      brightMeshes: [0],
+      place: (i, v, o) => {
+        const side = v === 0 ? 1 : -1;
+        if (this.inLot(i * 6, side) && this._lotGap(i * 6)) return false;
+        o.position.set(side * (ROAD_HALF + 0.3), 0.03, 0);
+        return true;
+      },
+      bright: (s, i, v, c) => {
+        const rel = s - c.D;
+        const front = c.ph * 170; // wave front, metres ahead of the car
+        const wave = c.kick ? Math.exp(-(((rel - front) / 12) ** 2)) * (1 - c.ph * 0.5) : 0;
+        return (1.6 + c.pulse * 1.2 + wave * 7) * c.neonLevel;
+      },
+    });
+
+    // street lamps both sides; heads flash on the off-beat hats
+    const lp = makeLampParts();
+    const lampPlace = (i, v, o) => {
+      const side = v === 0 ? 1 : -1;
+      const s = i * 32 + v * 16;
+      if (this.inLot(s, side) || !this.biomes.at(s).lamps) return false;
+      o.position.x = side * (ROAD_HALF + 2.6);
+      o.rotation.y = side > 0 ? 0 : Math.PI;
+      o.userData.dz = v * 16; // stagger sides
+      return true;
+    };
+    this.lamps = new PropRow({ parts: [lp.pole, lp.arm], materials: [this.mats.pole, this.mats.pole], max: 40, spacing: 32, variants: 2, place: lampPlace });
+    this.lampHeads = new PropRow({
+      parts: [lp.head, lp.pool],
+      materials: [neon.lampHead, neon.lampPool],
+      max: 40,
+      spacing: 32,
+      variants: 2,
+      place: lampPlace,
+      brightMeshes: [0, 1],
+      // alternate sides each off-beat: left on even beats, right on odd beats
+      bright: (s, i, v, c) => (0.9 + c.hat * (((c.bi + v) & 1) === 0 ? 5.5 : 1.2)) * (1 - (c.buildup || 0)) * this.dawnOff(s, c.beat),
+    });
+
+    // roadside reflector posts: dense, close to the road -> sense of speed
+    const rp = makeReflectorParts();
+    this.reflectors = new PropRow({
+      parts: [rp.post, rp.cap],
+      materials: [this.mats.pole, neon.reflector],
+      max: 2 * 50,
+      spacing: 10,
+      variants: 2,
+      place: (i, v, o) => {
+        const side = v === 0 ? 1 : -1;
+        const b = this.biomes.at(i * 10);
+        if (this.inLot(i * 10, side) || !b.reflectors || (b.rail && b.rail[side > 0 ? 'R' : 'L'])) return false;
+        o.position.x = side * (ROAD_HALF + 1.3);
+        return true;
+      },
+    });
+
+    // palms: two rows per side, jittered
+    const pp = makePalmParts();
+    this.palms = new PropRow({
+      parts: [pp.trunk, pp.crown],
+      materials: [this.mats.silhouette, this.mats.silhouette],
+      max: 4 * 40,
+      spacing: 13,
+      variants: 4,
+      place: (i, v, o) => {
+        const side = v % 2 === 0 ? 1 : -1;
+        const row = v < 2 ? 0 : 1;
+        if (hash(i, 11 + v) < 0.25) return false;
+        if (this.inLot(i * 13, side)) return false;
+        const pb = this.biomes.at(i * 13).palms;
+        if (!(side > 0 ? pb.R : pb.L)[row]) return false;
+        o.position.x = side * (ROAD_HALF + 6 + row * 9 + hash(i, 3 + v) * 4);
+        o.userData.dz = hash(i, 5 + v) * 8;
+        const sc = 0.8 + hash(i, 9 + v) * 0.5;
+        o.scale.set(sc, sc, sc);
+        o.rotation.y = hash(i, 13 + v) * Math.PI;
+        o.rotation.z = (hash(i, 17 + v) - 0.5) * 0.12;
+        return true;
+      },
+    });
+
+    const loc = createLocationProps(this);
+    this.towerMat = loc.towerMat;
+    this.locRows = loc.rows;
+    this.rockMat = loc.rockMat;
+    this.rows = [this.dashes, this.edges, this.lamps, this.lampHeads, this.reflectors, this.palms, ...Object.values(loc.rows)];
+    for (const row of this.rows) for (const m of row.meshes) this.scene.add(m);
+    void map;
+  }
+
+  // gap in the right edge line where the car drives out of / into the lot
+  _lotGap(s) {
+    const end = this.map.endDistance;
+    return (s > -10 && s < 85) || (s > end - 115 && s < end + 10);
+  }
+
+  // public/models/environment.glb (tools/blender/build_environment.py): swap the blocking geometry of
+  // the instanced rows for the Blender models. Their AO is baked into vertex colours.
+  _loadEnvModels() {
+    new GLTFLoader().load(
+      `${import.meta.env.BASE_URL}models/environment.glb`,
+      (gltf) => {
+        gltf.scene.updateMatrixWorld(true);
+        const geo = (name) => {
+          const o = gltf.scene.getObjectByName(name);
+          const mesh = o?.isMesh ? o : o?.children.find((c) => c.isMesh);
+          return mesh ? mesh.geometry.clone().applyMatrix4(mesh.matrixWorld) : null;
+        };
+        const std = (color, o = {}) => bendMaterial(new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.8, ...o }));
+        const empty = new THREE.BufferGeometry();
+        const swap = (row, k, g, m) => {
+          if (!g) return;
+          row.meshes[k].geometry = g;
+          if (m) row.meshes[k].material = m;
+        };
+        const head = geo('Lamp_Head');
+        if (head) head.deleteAttribute('color');
+        swap(this.palms, 0, geo('Palm_Trunk'), std(0x4a3a44, { roughness: 0.9 }));
+        swap(this.palms, 1, geo('Palm_Crown'), std(0x2a5a52, { roughness: 0.7, side: THREE.DoubleSide }));
+        swap(this.lamps, 0, geo('Lamp_Pole'), std(0x4a4c5a, { metalness: 0.5, roughness: 0.45 }));
+        swap(this.lamps, 1, empty);
+        swap(this.lampHeads, 0, head);
+        swap(this.powerLines.poles, 0, geo('Pole_Body'), std(0x3a3436, { roughness: 0.85 }));
+        // palms in the end lot (plain instanced meshes) share the road palms' model
+        const lotPalms = this.endLot.userData.palmMeshes;
+        if (lotPalms) for (const k of [0, 1]) swap({ meshes: lotPalms }, k, this.palms.meshes[k].geometry, this.palms.meshes[k].material);
+        swap(this.powerLines.poles, 1, empty);
+      },
+      undefined,
+      (e) => console.warn('environment models failed, keeping blocking', e),
+    );
+  }
+
+  setWetness(w) {
+    this._wet = w;
+    this.roadMat.userData.uniforms.uWet.value = w;
+  }
+
+  _portals() {
+    const t = this.biomes.byId('tunnel');
+    this.portalIn = makePortal(this.rockMat);
+    this.portalOut = makePortal(this.rockMat);
+    this.portalOut.rotation.y = Math.PI;
+    this.portalS = [t.s0, t.s1];
+    this.scene.add(this.portalIn, this.portalOut);
+  }
+
+  _lots() {
+    this.startLot = makeGasStation(this.mats, PARK_X, this.map);
+    this.endLot = makeEndLot(this.mats, PARK_X, this.map);
+    this.scene.add(this.startLot, this.endLot);
+  }
+
+  update(D, camera, c) {
+    const ctx = { ...c, D };
+    this.locRows.tunnelLeds._beat = c.beat;
+    for (const row of this.rows) row.update(D, this.dummy, ctx);
+    this.powerLines.update(D, c.t, c.beat, this.dummy);
+
+    // lots: visible only near their position
+    const end = this.map.endDistance;
+    this.startLot.position.z = D;
+    this.startLot.visible = D < AHEAD;
+    if (this.startLot.visible) this.startLot.userData.update({ ...c, wet: this._wet ?? 0.5 });
+    this.endLot.position.z = D - end;
+    this.endLot.visible = end - D < AHEAD + 40;
+    if (this.endLot.visible) this.endLot.userData.update(c, this.dawnOff);
+
+    // tunnel portals
+    [this.portalIn, this.portalOut].forEach((p, k) => {
+      const rel = this.portalS[k] - D;
+      p.visible = rel > -40 && rel < AHEAD + 20;
+      p.position.z = -rel;
+    });
+
+    this.ground.update(D, c.t, camera);
+    this.mountains.update(D, this.dummy, { mid: this.skyMat.uniforms.mid.value, hor: this.skyMat.uniforms.horizon.value });
+    this.lampLights.update(D, (v, p) => 70 * (0.7 + c.hat * (((c.bi + v) & 1) === 0 ? 2.2 : 0.6)) * (1 - (c.buildup || 0)) * this.dawnOff(p.s, c.beat));
+    this.harp.update(c.t, D, c.beat);
+    this.bridgeLife.update(c.t, D, c.beat, c, this.dummy);
+    this.tunnelLights.update(D, () => 90 * (0.8 + c.pulse * 0.8));
+    this.roadMat.userData.uniforms.uD.value = D;
+    this.billboards.update(c.t, D);
+    // windows go dark in the build-up and the whole city switches on with the drop
+    this.towerMat.userData.uniforms.uWin.value = (0.75 + c.pulse * 0.5) * (1 - (c.buildup || 0)) * (1 + 3 * (c.dropFlash || 0));
+    this.towerMat.userData.uniforms.uHat.value = c.hat;
+
+    // Curves and hills per location (serpentine on the cliff, straight downtown), eased by distance
+    // so changing biome never jerks the horizon; the road straightens out near the lots.
+    const ahead = this.biomes.at(D + 220);
+    const dD = Math.abs(D - this._lastD);
+    this._curve = dD > 200 ? ahead.curve : this._curve + (ahead.curve - this._curve) * (1 - Math.exp(-dD / 160));
+    this._serp = (this._serp ?? 0) + ((ahead.serpentine ?? 0) - (this._serp ?? 0)) * (dD > 200 ? 1 : 1 - Math.exp(-dD / 160));
+    this._lastD = D;
+    const calm = Math.min(1, Math.max(0, (D - 60) / 200)) * Math.min(1, Math.max(0, (end - D - 60) / 300));
+    // two smooth sweeps everywhere + a faster left-right swing on the cliff serpentine; all terms are
+    // sines of distance, so even the tight bends ease in and out
+    const cx =
+      ((Math.sin(D / 260) * 0.00026 + Math.sin(D / 113 + 1.3) * 0.0001) * this._curve +
+        (Math.sin(D / 140) * 0.0003 + Math.sin(D / 61 + 0.4) * 0.0001) * this._serp) *
+      calm;
+    const cy = (Math.sin(D / 610 + 0.7) * 0.00006 - 0.00002) * calm * Math.min(1, this._curve);
+    bendUniforms.uBend.value.set(cx, cy);
+
+    this.atmo.update(c.beat, D);
+    this.sky.position.copy(camera.position);
+    this.stars.position.copy(camera.position);
+    this.skyRig.position.set(camera.position.x, 0, camera.position.z);
+
+    this._updateSky(c);
+    this.skyLife.update(c, D, camera);
+    this.birds.update(c, D);
+    this.clouds.update(c, D, camera, this.atmo, this.skyMat.uniforms, this.keyLight, this.beams, this.skyMat.uniforms.flash.value);
+  }
+
+  _updateSky(c) {
+    // bass -> moon halo + horizon
+    const b = c.bassSmooth;
+    // cool blue-white halo; the bass still breathes it, but gently
+    this.haloMat.color.set(0x8fa6ff).multiplyScalar(0.12 + b * 0.45 + c.bassHit * 0.25);
+    this.halo.scale.setScalar(0.75 + b * 0.3 + c.bassHit * 0.08);
+    this.skyMat.uniforms.glow.value = 0.75 + b * 0.75;
+
+    // hats -> tower beacons (slow aviation blink when there are no hats)
+    for (const m of this.beacons) {
+      const k = m.material.userData.k;
+      const idle = Math.sin((c.t + k * 0.37) * 2.2) > 0.6 ? 1.5 : 0.25;
+      const hatOn = c.hat * (((c.bi + k) & 1) === 0 ? 7 : 3);
+      m.material.color.setRGB(1, 0.16, 0.22).multiplyScalar(Math.max(idle * (1 - c.hatLevel), hatOn + 0.3 * c.hatLevel));
+    }
+
+    // kick -> searchlights; they re-aim on every bar downbeat
+    const bar = Math.floor(c.beat / 4);
+    const inBar = c.beat / 4 - bar;
+    const swing = smooth(Math.min(1, inBar * 4)); // move during the first beat of the bar
+    this.beams.forEach((beam, k) => {
+      const a0 = aim(bar - 1, k);
+      const a1 = aim(bar, k);
+      beam.rotation.z = a0.z + (a1.z - a0.z) * swing;
+      beam.rotation.x = a0.x + (a1.x - a0.x) * swing;
+      this.beamMats[k].uniforms.uI.value = c.beamLevel * (0.25 + c.pulse * 0.9);
+    });
+  }
+}
+
+const DAWN_STUTTER = [0.3, 1.2, 0.15, 0.8, 0.05];
+
+function smooth(x) {
+  return x * x * (3 - 2 * x);
+}
+function aim(bar, k) {
+  return { z: (hash(bar, 40 + k) - 0.5) * 0.9, x: -0.15 + (hash(bar, 60 + k) - 0.5) * 0.3 };
+}
+
+// moon disc: soft limb darkening, darker maria, a few craters with bright rims
+function moonTexture() {
+  const N = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d');
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const base = g.createRadialGradient(N * 0.45, N * 0.42, 0, N / 2, N / 2, N / 2);
+  base.addColorStop(0, '#ffffff');
+  base.addColorStop(0.8, '#e2e6f0');
+  base.addColorStop(1, '#b9bfd0');
+  g.fillStyle = base;
+  g.beginPath();
+  g.arc(N / 2, N / 2, N / 2 - 1, 0, Math.PI * 2);
+  g.fill();
+  g.save();
+  g.clip();
+  g.filter = 'blur(6px)';
+  for (const [x, y, r] of [[0.38, 0.36, 0.2], [0.58, 0.3, 0.13], [0.62, 0.55, 0.17], [0.4, 0.62, 0.11], [0.3, 0.48, 0.09]]) {
+    g.fillStyle = 'rgba(120,130,160,0.45)';
+    g.beginPath();
+    g.ellipse(x * N, y * N, r * N, r * N * 0.8, rnd() * 3, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.filter = 'none';
+  for (let k = 0; k < 26; k++) {
+    const x = (0.15 + rnd() * 0.7) * N;
+    const y = (0.15 + rnd() * 0.7) * N;
+    const r = (0.008 + rnd() ** 2 * 0.045) * N;
+    g.fillStyle = 'rgba(110,118,145,0.5)';
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.35)';
+    g.lineWidth = Math.max(1, r * 0.25);
+    g.beginPath();
+    g.arc(x - r * 0.15, y - r * 0.15, r, Math.PI * 0.9, Math.PI * 1.9);
+    g.stroke();
+  }
+  g.restore();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}

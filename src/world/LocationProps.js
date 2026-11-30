@@ -1,0 +1,361 @@
+// Biome-specific props (blocking): cliff rocks, guard rails, the tunnel, downtown towers + neon signs,
+// and the tunnel portals. All are PropRows placed by road distance, enabled per biome.
+import * as THREE from 'three';
+import { patchBend, bendMaterial } from '../render/bend.js';
+import { glowMat, neon, radialTexture } from './Factories.js';
+import { ROAD_HALF, PropRow, hash } from './road.js';
+
+const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
+
+// ---------- downtown tower material: lit windows computed in the shader ----------
+// Window grid in the tower's own metres (instance scale), so windows don't slide as the world moves.
+// uWin = overall window level (kick pulse), uHat = some windows flash on the off-beat hats.
+export function makeTowerMaterial() {
+  const mat = new THREE.MeshBasicMaterial({ color: 0x0b0a18 });
+  mat.userData.uniforms = { uWin: { value: 1 }, uHat: { value: 0 } };
+  mat.onBeforeCompile = (sh) => {
+    patchBend(sh);
+    Object.assign(sh.uniforms, mat.userData.uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vLoc; varying vec3 vNrm; flat varying float vId;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec3 sc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        vLoc = position * sc;
+        vNrm = normal;
+        vId = float(gl_InstanceID);`,
+      );
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uWin, uHat;
+        varying vec3 vLoc; varying vec3 vNrm; flat varying float vId;
+        float h21(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }`,
+      )
+      .replace(
+        '#include <tonemapping_fragment>',
+        `if (abs(vNrm.y) < 0.5) {
+          float u = abs(vNrm.x) > 0.5 ? vLoc.z : vLoc.x;
+          vec2 cell = floor(vec2(u / 2.2, vLoc.y / 3.0));
+          vec2 f = fract(vec2(u / 2.2, vLoc.y / 3.0));
+          // anti-aliased windows: far away (cell smaller than a pixel) they fade to their average
+          // brightness instead of shimmering
+          vec2 fw = fwidth(vec2(u / 2.2, vLoc.y / 3.0));
+          float near = 1.0 - smoothstep(0.25, 0.7, max(fw.x, fw.y));
+          vec2 aa = fw * 0.75 + 1e-4;
+          float win = smoothstep(0.25 - aa.x, 0.25 + aa.x, f.x) * smoothstep(0.75 + aa.x, 0.75 - aa.x, f.x)
+                    * smoothstep(0.3 - aa.y, 0.3 + aa.y, f.y) * smoothstep(0.72 + aa.y, 0.72 - aa.y, f.y);
+          float h = h21(cell + vId * 7.31);
+          float lit = step(0.74, h);
+          vec3 wc = mix(vec3(1.0, 0.66, 0.5), vec3(1.0, 0.3, 0.7), step(0.7, h21(cell * 1.7 + vId)));
+          float flash = step(0.94, h) * uHat * 1.2;
+          float sharp = win * lit * (0.32 * uWin + flash);
+          float avg = 0.21 * 0.26 * 0.32 * uWin;
+          gl_FragColor.rgb += wc * mix(avg, sharp, near) * step(3.0, vLoc.y);
+        }
+        #include <tonemapping_fragment>`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'tower-windows';
+  return mat;
+}
+
+export function createLocationProps(world) {
+  const { biomes, mats } = world;
+  const at = (s) => biomes.at(s);
+  const rockMat = std({ color: 0x1b1630, roughness: 0.95 });
+  const concrete = std({ color: 0x17162a, roughness: 0.8 });
+  const towerMat = makeTowerMaterial();
+  neon.tunnel = glowMat(0xffe4f2, 1);
+  neon.sign = neon.sign || glowMat(0xff4fa3, 3);
+  neon.signCyan = glowMat(0x63e6ff, 1);
+  const unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  const rows = {};
+
+  // --- cliff: rock wall on the left, two layers of tilted blocks ---
+  rows.rocks = new PropRow({
+    parts: [unitBox],
+    materials: [rockMat],
+    max: 2 * 60,
+    spacing: 9,
+    variants: 2,
+    place: (i, v, o) => {
+      const s = i * 9;
+      if (!at(s).rocksL) return false;
+      const w = 8 + hash(i, 70 + v) * 10;
+      const h = v === 0 ? 9 + hash(i, 71) * 14 : 26 + hash(i, 72) * 24;
+      o.position.x = -(ROAD_HALF + 6 + v * 12 + w / 2 + hash(i, 73 + v) * 3);
+      o.position.y = -2;
+      o.scale.set(w, h + 2, 10 + hash(i, 74 + v) * 6);
+      o.rotation.set((hash(i, 75 + v) - 0.5) * 0.15, hash(i, 76 + v) * 0.8, (hash(i, 77 + v) - 0.5) * 0.25);
+      o.userData.dz = hash(i, 78 + v) * 4;
+      return true;
+    },
+  });
+
+  // --- guard rails (cliff edge, bridge): posts + a rail that glows on the off-beat hats ---
+  const post = new THREE.BoxGeometry(0.14, 0.8, 0.14).translate(0, 0.4, 0);
+  const rail = new THREE.BoxGeometry(0.12, 0.12, 4.02).translate(0, 0.86, 0);
+  rows.rails = new PropRow({
+    parts: [post, rail],
+    materials: [mats.pole, neon.reflector],
+    max: 2 * 120,
+    spacing: 4,
+    variants: 2,
+    place: (i, v, o) => {
+      const b = at(i * 4);
+      const side = v === 0 ? 1 : -1;
+      if (!b.rail || !b.rail[side > 0 ? 'R' : 'L']) return false;
+      o.position.x = side * (b.id === 'bridge' ? ROAD_HALF + 3.6 : ROAD_HALF + 1.6);
+      return true;
+    },
+  });
+
+  // --- tunnel: walls + ceiling, two light strips that strobe with the kick wave ---
+  const TW = ROAD_HALF + 2.4;
+  const wallL = new THREE.BoxGeometry(0.8, 7.6, 6.05).translate(-TW, 3.8, 0);
+  const wallR = new THREE.BoxGeometry(0.8, 7.6, 6.05).translate(TW, 3.8, 0);
+  const ceil = new THREE.BoxGeometry(TW * 2 + 0.8, 0.8, 6.05).translate(0, 7.9, 0);
+  const tunnelWall = std({ color: 0x4a4656, roughness: 0.55, metalness: 0.1 });
+  rows.tunnel = new PropRow({
+    parts: [wallL, wallR, ceil],
+    materials: [tunnelWall, tunnelWall, concrete],
+    max: 90,
+    spacing: 6,
+    place: (i) => at(i * 6).tunnel === true,
+  });
+  // lighting: a central line of warm sodium lights in the ceiling (each is also a real point light,
+  // see World.tunnelLights) + two LED bands on each wall. The bands change colour every bar
+  // (pink / cyan / violet / amber) and a bright wave races forward along them on every kick.
+  const sodium = glowMat(0xffa040, 1);
+  rows.tunnelCeil = new PropRow({
+    parts: [new THREE.BoxGeometry(0.9, 0.1, 2.2).translate(0, 7.48, 0)],
+    materials: [sodium],
+    max: 90,
+    spacing: 6,
+    brightMeshes: [0],
+    place: (i) => at(i * 6).tunnel === true,
+    bright: (s, i, v, c) => 2.4 + c.pulse * 1.2,
+  });
+  const band = (x, y) => new THREE.BoxGeometry(0.12, 0.16, 6.02).translate(x, y, 0);
+  const ledMat = glowMat(0xffffff, 1);
+  const BAR_COLS = [0xff4fa3, 0x3de8ff, 0x9a6bff, 0xffb347].map((h) => new THREE.Color(h));
+  rows.tunnelLeds = new PropRow({
+    parts: [band(-TW + 0.42, 1.3), band(TW - 0.42, 1.3), band(-TW + 0.42, 5.2), band(TW - 0.42, 5.2)],
+    materials: [ledMat, ledMat, ledMat, ledMat],
+    max: 90,
+    spacing: 6,
+    brightMeshes: [0, 1, 2, 3],
+    place: (i) => at(i * 6).tunnel === true,
+    bright: (s, i, v, c) => {
+      const rel = s - c.D;
+      const front = c.ph * 140;
+      const wave = c.kick ? Math.exp(-(((rel - front) / 10) ** 2)) : 0;
+      return 0.9 + c.pulse * 0.6 + wave * 6;
+    },
+  });
+  rows.tunnelLeds.colorOf = () => BAR_COLS[Math.floor((rows.tunnelLeds._beat ?? 0) / 4) % BAR_COLS.length];
+  // light pools on the asphalt under each ceiling lamp
+  rows.tunnelPools = new PropRow({
+    parts: [new THREE.PlaneGeometry(9, 5).rotateX(-Math.PI / 2).translate(0, 0.04, 0)],
+    materials: [glowMat(0xffa040, 0.12, { map: radialTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })],
+    max: 90,
+    spacing: 6,
+    place: (i) => at(i * 6).tunnel === true,
+  });
+
+  // --- downtown towers: two rows per side ---
+  const towerDims = (i, v) => {
+    const far = v >= 2;
+    const w = 12 + hash(i, 80 + v) * 14;
+    const d = 14 + hash(i, 81 + v) * 14;
+    const h = far ? 70 + hash(i, 82 + v) ** 2 * 150 : 22 + hash(i, 83 + v) ** 2 * 110;
+    const inner = ROAD_HALF + 7 + (far ? 34 : hash(i, 84 + v) * 4);
+    return { w, d, h, inner, skip: hash(i, 85 + v) < (far ? 0.25 : 0.12) };
+  };
+  rows.towers = new PropRow({
+    parts: [unitBox],
+    materials: [towerMat],
+    max: 4 * 30,
+    spacing: 26,
+    variants: 4,
+    place: (i, v, o) => {
+      if (!at(i * 26).buildings) return false;
+      const T = towerDims(i, v);
+      if (T.skip) return false;
+      const side = v % 2 === 0 ? 1 : -1;
+      o.position.x = side * (T.inner + T.w / 2);
+      o.scale.set(T.w, T.h, T.d);
+      return true;
+    },
+  });
+  // vertical neon signs on the road-facing corner of near towers: pink on the kick, cyan on the hats
+  rows.signs = new PropRow({
+    parts: [new THREE.BoxGeometry(0.6, 1, 0.6).translate(0, 0.5, 0)],
+    materials: [glowMat(0xffffff, 1)],
+    max: 2 * 30,
+    spacing: 26,
+    variants: 2,
+    brightMeshes: [0],
+    place: (i, v, o) => {
+      if (!at(i * 26).buildings) return false;
+      const T = towerDims(i, v);
+      if (T.skip || hash(i, 90 + v) < 0.35) return false;
+      const side = v === 0 ? 1 : -1;
+      o.position.set(side * (T.inner - 0.3), 6 + hash(i, 91 + v) * 6, 0);
+      o.scale.set(1, Math.min(T.h - 10, 10 + hash(i, 92 + v) * 22), 1);
+      o.userData.dz = T.d / 2 - 0.4;
+      return true;
+    },
+    bright: (s, i, v, c) => (hash(i, 93 + v) < 0.5 ? 1.1 + c.pulse * 0.9 : 0.9 + c.hat * 1.2),
+  });
+  // sign colours: alternate pink / cyan per instance (fixed), multiplied by the bright() value
+  const pink = new THREE.Color(0xff4fa3);
+  const cyan = new THREE.Color(0x63e6ff);
+  rows.signs.colorOf = (i, v) => (hash(i, 93 + v) < 0.5 ? pink : cyan);
+
+  // --- cliff: banks of cloud drifting across the road (we are up in the clouds) ---
+  // Soft sprites: transparent bottom edge (no hard line where they meet the asphalt) and they
+  // dissolve as the camera gets close, so you drive through them instead of into a flat card.
+  const mistMat = new THREE.MeshBasicMaterial({
+    color: 0x9fb8ec,
+    map: cloudTexture(),
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+  });
+  mistMat.onBeforeCompile = (sh) => {
+    patchBend(sh);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vMistZ;')
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvMistZ = -mvPosition.z;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vMistZ;')
+      .replace('#include <opaque_fragment>', 'diffuseColor.a *= smoothstep(8.0, 45.0, vMistZ);\n#include <opaque_fragment>');
+  };
+  mistMat.customProgramCacheKey = () => 'mist';
+  rows.mist = new PropRow({
+    parts: [new THREE.PlaneGeometry(1, 1)],
+    materials: [mistMat],
+    max: 60,
+    spacing: 22,
+    variants: 3,
+    place: (i, v, o) => {
+      if (!at(i * 22).mist) return false;
+      const h = 12 + hash(i, 124 + v) * 10;
+      if (v < 2) {
+        // a layer of cloud BELOW the road over the drop on the right: we are high above it
+        o.position.set(ROAD_HALF + 18 + v * 30 + hash(i, 121 + v) * 20, -9 - hash(i, 122 + v) * 8, 0);
+        o.scale.set(70 + hash(i, 123 + v) * 40, h, 1);
+      } else {
+        // now and then a thin wisp drifts across the road
+        if (hash(i, 120 + v) < 0.7) return false;
+        o.position.set((hash(i, 121 + v) - 0.5) * 50, h * 0.42 + hash(i, 122 + v) * 3, 0);
+        o.scale.set(45 + hash(i, 123 + v) * 35, h, 1);
+      }
+      o.userData.dz = hash(i, 125 + v) * 20;
+      return true;
+    },
+  });
+
+  return { rows, towerMat, rockMat };
+}
+
+// Tunnel portal: a rock face with the road-sized opening, placed at the tunnel's start and end.
+export function makePortal(rockMat) {
+  // a rock face with a jagged mountain outline and an arched tunnel mouth, extruded into a slab,
+  // with a concrete arch ring and a neon lip around the opening
+  const OW = ROAD_HALF + 2.8; // half opening width
+  const shape = new THREE.Shape();
+  const N = 28;
+  shape.moveTo(-150, -40);
+  for (let k = 0; k <= N; k++) {
+    const x = -150 + (300 * k) / N;
+    const ridge = 34 + 26 * Math.cos(x / 55) + 14 * Math.sin(x / 13 + 1.3) + 7 * Math.sin(x / 5.1) - Math.abs(x) * 0.12;
+    shape.lineTo(x, Math.max(14, ridge));
+  }
+  shape.lineTo(150, -40);
+  shape.lineTo(-150, -40);
+  const hole = new THREE.Path();
+  hole.moveTo(-OW, -1);
+  hole.lineTo(-OW, 6);
+  hole.absellipse(0, 6, OW, 3.6, Math.PI, 0, true);
+  hole.lineTo(OW, -1);
+  hole.lineTo(-OW, -1);
+  shape.holes.push(hole);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 14, bevelEnabled: false, curveSegments: 14 }).translate(0, 0, -14).toNonIndexed();
+  // jitter the front face for a rough rock surface
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const y = p.getY(i);
+    if (p.getZ(i) > -0.01 && (Math.abs(x) > OW + 1.5 || y > 11)) {
+      p.setZ(i, (hash(Math.round(x * 3) + Math.round(y * 7) * 1000, 91) - 0.2) * 2.6);
+    }
+  }
+  geo.computeVertexNormals();
+  const rock = bendMaterial(new THREE.MeshStandardMaterial({ color: 0x3a3f58, roughness: 0.95, flatShading: true }));
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(geo, rock));
+  // concrete arch ring
+  const ring = new THREE.Shape();
+  ring.moveTo(-OW - 1.4, -1);
+  ring.lineTo(-OW - 1.4, 6);
+  ring.absellipse(0, 6, OW + 1.4, 5.0, Math.PI, 0, true);
+  ring.lineTo(OW + 1.4, -1);
+  ring.lineTo(OW, -1);
+  ring.lineTo(OW, 6);
+  ring.absellipse(0, 6, OW, 3.6, 0, Math.PI, false);
+  ring.lineTo(-OW, -1);
+  const ringGeo = new THREE.ExtrudeGeometry(ring, { depth: 1.2, bevelEnabled: false, curveSegments: 18 }).translate(0, 0, 0.2);
+  g.add(new THREE.Mesh(ringGeo, bendMaterial(new THREE.MeshStandardMaterial({ color: 0x6a6878, roughness: 0.8 }))));
+  const lipCurve = new THREE.EllipseCurve(0, 6, OW + 0.2, 3.8, Math.PI, 0, true);
+  const lipPts = [new THREE.Vector3(-OW - 0.2, 0, 1.5), ...lipCurve.getPoints(24).map((v) => new THREE.Vector3(v.x, v.y, 1.5)), new THREE.Vector3(OW + 0.2, 0, 1.5)];
+  const lip = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lipPts), 60, 0.12, 6), neon.edge);
+  g.add(lip);
+  g.traverse((o) => (o.frustumCulled = false));
+  void rockMat;
+  return g;
+}
+
+// soft cloud sprite: blurred blobs inside an elliptical mask that fades out at every edge
+let _cloud = null;
+function cloudTexture() {
+  if (_cloud) return _cloud;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d');
+  g.filter = 'blur(10px)';
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 14; k++) {
+    const x = 60 + rnd() * 136;
+    const y = 52 + rnd() * 24;
+    const r = 26 + rnd() * 30;
+    const grd = g.createRadialGradient(x, y, 0, x, y, r);
+    grd.addColorStop(0, 'rgba(255,255,255,0.22)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 256, 128);
+  }
+  // elliptical mask: nothing reaches the borders (bottom edge especially)
+  g.filter = 'none';
+  g.globalCompositeOperation = 'destination-in';
+  const m = g.createRadialGradient(128, 64, 0, 128, 64, 128);
+  m.addColorStop(0, 'rgba(0,0,0,1)');
+  m.addColorStop(0.55, 'rgba(0,0,0,0.8)');
+  m.addColorStop(1, 'rgba(0,0,0,0)');
+  g.setTransform(1, 0, 0, 0.5, 0, 32);
+  g.fillStyle = m;
+  g.fillRect(0, -64, 256, 256);
+  _cloud = new THREE.CanvasTexture(c);
+  _cloud.colorSpace = THREE.SRGBColorSpace;
+  return _cloud;
+}

@@ -1,0 +1,136 @@
+// Locations along the road, one per musical section. Each biome starts at the road distance where the
+// car will be on the section's first beat, so the scenery changes exactly on the music. Because every
+// prop is placed by road distance, a new biome simply appears on the horizon as we approach it.
+//
+// Side settings: kind 'land' | 'water' | 'valley' (cliff drop with city lights far below),
+// shore = |x| where the land ends, sand = width of the beach strip before the water.
+
+const KIND = { land: 0, water: 1, valley: 2 };
+
+export const BIOME_DEFS = {
+  // mountain road from the gas station: no palms, power lines, peaks all around
+  boulevard: {
+    left: { kind: 'land' },
+    right: { kind: 'land' },
+    palms: { L: [0, 0], R: [0, 0] },
+    mountains: true,
+    lamps: true,
+    reflectors: true,
+    lines: { L: true, R: true },
+    curve: 1.2,
+  },
+  cliff: {
+    left: { kind: 'land' },
+    right: { kind: 'valley', shore: 13.5 },
+    palms: { L: [0, 0], R: [0, 0] },
+    rocksL: true,
+    mountains: true,
+    rail: { R: true },
+    lamps: true,
+    reflectors: true,
+    lines: { L: true, R: false },
+    curve: 1.3,
+    serpentine: 1,
+    mist: 0.6, // up in the clouds
+  },
+  tunnel: {
+    left: { kind: 'land' },
+    right: { kind: 'land' },
+    palms: { L: [0, 0], R: [0, 0] },
+    tunnel: true,
+    mountains: true,
+    lamps: false,
+    reflectors: true,
+    lines: { L: false, R: false },
+    curve: 0.4,
+  },
+  coast: {
+    left: { kind: 'water', shore: 32, sand: 18 },
+    right: { kind: 'land' },
+    palms: { L: [1, 0], R: [1, 1] },
+    lamps: true,
+    reflectors: true,
+    lines: { L: true, R: true },
+    curve: 1.35,
+  },
+  bridge: {
+    // water right under the deck (BridgeHarp builds the girder and piers): the bridge climbs a hump
+    left: { kind: 'water', shore: 6, sand: 0 },
+    right: { kind: 'water', shore: 6, sand: 0 },
+    palms: { L: [0, 0], R: [0, 0] },
+    rail: { L: true, R: true },
+    lamps: true,
+    reflectors: false,
+    lines: { L: false, R: false }, // the guitar plays on the bridge cables instead (BridgeHarp)
+    curve: 0.8,
+  },
+  downtown: {
+    left: { kind: 'land' },
+    right: { kind: 'land' },
+    palms: { L: [0, 0], R: [0, 0] },
+    buildings: true,
+    lamps: true,
+    reflectors: true,
+    lines: { L: true, R: false },
+    curve: 0.3,
+  },
+  beach: {
+    left: { kind: 'water', shore: 28, sand: 16 },
+    right: { kind: 'land' },
+    palms: { L: [1, 0], R: [1, 1] },
+    lamps: true,
+    reflectors: true,
+    lines: { L: true, R: true },
+    curve: 1.1,
+  },
+};
+
+// biome per section start (beat), in order
+const SCHEDULE = [
+  ['boulevard', 0],
+  ['cliff', 64], // the kick comes in
+  ['tunnel', 120], // last 2 bars of the groove
+  ['coast', 128], // burst out of the tunnel on the first beat of drop 1
+  ['bridge', 192], // the break
+  ['downtown', 256], // drop 2 (and the peak)
+  ['beach', 384], // outro, towards the parking lot
+];
+
+export class Biomes {
+  constructor(map) {
+    this.list = SCHEDULE.map(([id, beat]) => ({
+      id,
+      beat,
+      s0: beat === 0 ? -1e9 : map.distanceAt(map.timeAtBeat(beat)),
+      ...BIOME_DEFS[id],
+    }));
+    this.list.forEach((b, i) => (b.s1 = i + 1 < this.list.length ? this.list[i + 1].s0 : 1e12));
+  }
+
+  at(s) {
+    const L = this.list;
+    for (let i = L.length - 1; i > 0; i--) if (s >= L[i].s0) return L[i];
+    return L[0];
+  }
+
+  byId(id) {
+    return this.list.find((b) => b.id === id);
+  }
+
+  // packed uniforms for the ground shader (max 8 biomes)
+  groundUniforms() {
+    const S = new Float32Array(8).fill(1e12);
+    const Lp = [];
+    const Rp = [];
+    this.list.forEach((b, i) => {
+      S[i] = i === 0 ? -1e12 : b.s0;
+    });
+    for (let i = 0; i < 8; i++) {
+      const b = this.list[Math.min(i, this.list.length - 1)];
+      const pack = (side) => [KIND[side.kind], side.shore ?? 1e5, side.sand ?? 0];
+      Lp.push(...pack(b.left));
+      Rp.push(...pack(b.right));
+    }
+    return { S, L: new Float32Array(Lp), R: new Float32Array(Rp) };
+  }
+}

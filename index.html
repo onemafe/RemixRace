@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>RemixRace</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="cinema">
+    <div class="vignette"></div>
+    <div class="flash"></div>
+    <div class="lb top"></div>
+    <div class="lb bot"></div>
+    <div class="title">
+      <div class="t-artist">Payta &amp; FMSAO</div>
+      <div class="t-name">На лобовом стекле</div>
+      <div class="t-remix">Ophanim &amp; Dione Outsider House Remix</div>
+    </div>
+    <div class="fade"></div>
+  </div>
+
+  <div id="start" class="overlay">
+    <div class="start-card">
+      <div class="track">Payta &amp; FMSAO — На лобовом стекле</div>
+      <div class="remix">Ophanim &amp; Dione Outsider House Remix</div>
+      <div id="edit" class="edit"><button data-v="full"></button><button data-v="short"></button></div>
+      <button id="startBtn" disabled>Загрузка…</button>
+      <div class="hint">ПК: ← → / A D · Телефон: веди пальцем влево-вправо</div>
+    </div>
+  </div>
+
+  <div id="hud" class="hud hidden"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

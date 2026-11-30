@@ -1,0 +1,8 @@
+node_modules/
+dist/
+# source stems / analysis (large, not needed to run)
+analysis/
+# Blender autosaves
+*.blend1
+# cover art reference
+m1000x1000.webp

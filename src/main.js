@@ -1,0 +1,340 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+import trackData from './data/trackmap.json';
+import cutsData from './data/cuts.json';
+import { TrackMap } from './core/TrackMap.js';
+import { Conductor } from './core/Conductor.js';
+import { World } from './world/World.js';
+import { makePlayerCar, makeGlowPool, makeShadowMaterial, neon, setGlow } from './world/Factories.js';
+import { CameraRig } from './camera/CameraRig.js';
+import { Cinema } from './fx/Cinema.js';
+import { Traffic } from './traffic/Traffic.js';
+import { BassRoll } from './traffic/BassRoll.js';
+import { LightTrails } from './fx/LightTrails.js';
+import { createGradePass } from './render/GradePass.js';
+import { elev } from './render/bend.js';
+import { Shadows } from './render/Shadows.js';
+import { Spray, Fireworks, Exhaust } from './fx/Particles.js';
+import { Lightning } from './fx/Lightning.js';
+import { PinkCompanion } from './traffic/PinkCompanion.js';
+import { RainStreaks, rainLevel, wiperAngle, setRainEdit } from './fx/Rain.js';
+import { Input } from './player/Input.js';
+import { Player } from './player/Player.js';
+import { BeatFX } from './fx/BeatFX.js';
+import { Debug } from './debug/Debug.js';
+
+const isMobile = matchMedia('(pointer: coarse)').matches;
+
+// ---------- renderer ----------
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias: !isMobile, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.5 : 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 1000);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.75, 0.3, 1.0);
+composer.addPass(bloom);
+const grade = createGradePass();
+composer.addPass(grade);
+composer.addPass(new OutputPass());
+
+// ---------- game objects ----------
+// Full track or the short edit (?v=short): the edit leaves whole bars out (src/data/cuts.json).
+const SHORT = new URLSearchParams(location.search).get('v') === 'short';
+const map = new TrackMap(trackData, SHORT ? cutsData.short : []);
+const audioDir = `${import.meta.env.BASE_URL}audio/${SHORT ? 'short/' : ''}`;
+const conductor = new Conductor({
+  mix: `${audioDir}mix_nobass.mp3`,
+  bass: `${audioDir}bass.mp3`,
+});
+setRainEdit((b) => map.S(b));
+const world = new World(scene, renderer, map);
+const car = makePlayerCar(world.mats);
+const carPool = makeGlowPool();
+// contact shadow under the car (drawn before the additive glow pool)
+const carShadow = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 5.5).rotateX(-Math.PI / 2), makeShadowMaterial(0.85));
+carShadow.position.y = 0.025;
+carShadow.renderOrder = -1;
+carShadow.frustumCulled = false;
+scene.add(car, carShadow, carPool);
+const input = new Input(renderer.domElement);
+const player = new Player(car, input, map.endDistance);
+const fx = new BeatFX(map, renderer);
+let debug = null;
+
+const bassRoll = new BassRoll(scene, map);
+const traffic = new Traffic(scene, map, world.mats, bassRoll);
+const trails = new LightTrails(scene);
+const rain = new RainStreaks(scene);
+const _wq = new THREE.Quaternion();
+const _wy = new THREE.Vector3(0, 1, 0);
+const rig = new CameraRig(camera, player, map);
+const shadows = new Shadows(renderer, scene, isMobile ? 'low' : 'high');
+const spray = new Spray(scene);
+const exhaust = new Exhaust(scene);
+// fireworks launched from the rooftops all through the city: from the second bar of drop 2, every
+// 2 bars, then every bar and on beat 3 at the peak, and a finale on the last bar of the peak
+const fwBeats = [];
+for (let bar = 65; bar < 88; bar += 2) fwBeats.push(bar * 4, bar * 4 + 2.5);
+for (let bar = 88; bar < 96; bar++) fwBeats.push(bar * 4, bar * 4 + 2);
+fwBeats.push(380.5, 381, 381.5, 382);
+const fireworks = new Fireworks(scene, map, fwBeats.filter((b) => !map.inCut(b)));
+const lightning = new Lightning(world.skyRig, map);
+const sprayCol = new THREE.Color();
+let glitchT = -1e9;
+const pink = new PinkCompanion(scene, map);
+rig.companion = pink;
+let rainClock = 0;
+// our headlights: always on, the only light left in the build-up before drop 2
+const headlights = new THREE.SpotLight(0xeef2ff, 30, 70, 0.42, 0.6, 1.5);
+headlights.position.set(0, 0.7, -2.0);
+headlights.target.position.set(0, 0, -30);
+car.add(headlights, headlights.target);
+window.__rr = { scene, world, renderer, camera, composer, conductor, map, rig, elev }; // debug handle
+
+// Penalty for hitting a car: no death, the music muffles and the world loses its colour, then both
+// recover over ~2 s. Repeated hits stack up to the maximum.
+let penalty = 0;
+function updatePenalty(dt, hits) {
+  if (hits) {
+    penalty = 1;
+    glitchT = performance.now() / 1000;
+  }
+  else penalty = Math.max(0, penalty - dt / 2.2);
+  const p = penalty * penalty * (3 - 2 * penalty);
+  conductor.setMuffle(p * 0.95);
+  grade.uniforms.uSat.value = 1 - 0.85 * p;
+  grade.uniforms.uDim.value = 1 - 0.3 * p;
+  const ga = performance.now() / 1000 - glitchT;
+  grade.uniforms.uGlitch.value = ga < 0.6 ? Math.exp(-ga * 6) : 0;
+  grade.uniforms.uTime.value = performance.now() / 1000;
+}
+const cinema = new Cinema(map);
+
+// ---------- loop ----------
+let last = performance.now();
+let running = false;
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+
+  const t = running ? map.songTime(conductor.time) : 0; // song time: the full-track clock, also in the edit
+  const D = map.distanceAt(t);
+  const speed = map.speedAt(t);
+  elev.setD(D); // bridge hump: everything (camera, lights, shaders) reads it this frame
+
+  const fxState = fx.update(t);
+  const playing = running && !conductor.paused;
+  player.update(running && !conductor.paused ? dt : 0, D, speed);
+  // build-up into drop 2 (last 2 bars of the break): lights die, rain hangs in the air
+  const B = fxState.beat;
+  fxState.buildup = THREE.MathUtils.smoothstep(B, 248, 255.6) * (B < 256 ? 1 : 0);
+  fxState.dropFlash = B >= 256 ? Math.exp(-(B - 256) * 1.2) : 0;
+  fxState.neonLevel *= 1 - fxState.buildup;
+  fxState.beamLevel = fxState.beamLevel * (1 - fxState.buildup) + 1.5 * fxState.dropFlash;
+  pink.update(playing ? dt : 0, t, B, D, player.x);
+  rig.update(dt, fxState.beat, D, speed, fxState.pulse);
+  carPool.position.x = player.x;
+  carPool.rotation.y = car.rotation.y;
+  carShadow.position.x = player.x;
+  carShadow.rotation.y = car.rotation.y;
+  fxState.playerX = player.x;
+  world.update(D, camera, fxState);
+  // shadow light = the sky's light from above; off inside the tunnel
+  const inTunnel = world.biomes.at(D).tunnel ? 1 : 0;
+  const sunUp = world.atmo.sunUp ?? 0;
+  shadows.update(player.x, world.keyLight.color.clone().lerp(world.hemi.color, 1 - sunUp), (0.7 + world.hemi.intensity * 0.6 + sunUp * 1.4) * (1 - inTunnel), world.atmo.sunDir, sunUp);
+  // rain: drizzle all night, a downpour in the break; wet road with puddles; wipers on the car
+  const wet = rainLevel(fxState.beat);
+  rainClock += (playing ? dt : 0) * (1 - 0.94 * fxState.buildup);
+  rain.update(rainClock, D, speed, camera, wet);
+  world.setWetness(wet);
+  const ru = world.roadMat.userData.uniforms;
+  ru.uLampCol.value.copy(neon.lampHead.userData.baseColor).multiplyScalar(0.8 + fxState.hat * 1.5);
+  ru.uEdgeCol.value.copy(neon.edge.userData.baseColor).multiplyScalar((0.8 + fxState.pulse) * fxState.neonLevel);
+  ru.uLamps.value = world.biomes.at(D + 60).lamps ? 1 : 0;
+  sprayCol.copy(world.hemi.color).lerp(new THREE.Color(1, 1, 1), 0.7).multiplyScalar(0.9);
+  spray.update(playing ? dt : 0, D, speed, player.x, wet, sprayCol);
+  exhaust.update(running && conductor.paused ? 0 : dt, D, speed, player.x, car.rotation.y);
+  fireworks.update(t, D);
+  const flash = lightning.update(t);
+  world.skyMat.uniforms.flash.value = flash;
+  world.hemi.intensity = (world.hemi.intensity + flash * 1.4) * (1 - 0.75 * fxState.buildup);
+  renderer.toneMappingExposure *= 1 - 0.3 * fxState.buildup;
+  // headlights: on while driving, off once we're parked (they lit up the whole lot in the last shot)
+  headlights.intensity = (30 + 50 * fxState.buildup) * (1 - THREE.MathUtils.smoothstep(B, map.stopBeat - 8, map.stopBeat));
+  for (const w of car.userData.wipers ?? []) {
+    w.obj.quaternion.copy(w.base).multiply(_wq.setFromAxisAngle(_wy, wiperAngle(fxState.beat, w.rear)));
+  }
+  bassRoll.update(t, D, player.x, playing ? dt : 0, fxState.beat);
+  trails.update(D, player.x, car.rotation.y, bassRoll.streak);
+  if (playing) conductor.setBass(bassRoll.bassLevel(t));
+  // tunnel reverb: ramps over the first / last 15 m of the tunnel (the tail then rings past the exit)
+  if (playing) {
+    const tun = world.biomes.byId('tunnel');
+    const into = THREE.MathUtils.clamp((D - tun.s0 + 5) / 15, 0, 1) * THREE.MathUtils.clamp((tun.s1 - D) / 15, 0, 1);
+    conductor.setReverb(into);
+  }
+  setGlow(neon.pool, 0.12 + fxState.pulse * 1.1 + bassRoll.flash(t) * 0.7);
+  let hits = traffic.update(t, D, player.x, fxState);
+  if (debug?.fakeHit) {
+    debug.fakeHit = false;
+    hits++;
+  }
+  if (running) {
+    updatePenalty(conductor.paused ? 0 : dt, hits);
+    cinema.update(fxState.beat);
+  }
+  debug?.update(t, fxState, { speed, lane: player.lane });
+
+  composer.render();
+}
+requestAnimationFrame(frame);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- start ----------
+const startEl = document.getElementById('start');
+// Full / short switch. Each version has its own link (?v=short), so switching reloads the page with the
+// other audio and track map.
+const mins = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+const cutLen = cutsData.short.reduce((a, [b0, b1]) => a + (b1 - b0) * 4 * map.spb, 0);
+for (const btn of document.querySelectorAll('#edit button')) {
+  const isShort = btn.dataset.v === 'short';
+  btn.textContent = `${isShort ? 'Короткая' : 'Полная'} · ${mins(map.duration - (isShort ? cutLen : 0))}`;
+  btn.classList.toggle('on', isShort === SHORT);
+  btn.addEventListener('click', () => {
+    if (isShort === SHORT) return;
+    const u = new URL(location.href);
+    if (isShort) u.searchParams.set('v', 'short');
+    else u.searchParams.delete('v');
+    location.href = u.toString();
+  });
+}
+const startBtn = document.getElementById('startBtn');
+
+// ---------- preload ----------
+// The start button waits for everything: both audio layers (downloaded + decoded), every GLB (all model
+// loads go through THREE.DefaultLoadingManager and were started synchronously above), then a warm-up
+// that compiles every shader and uploads every texture, so nothing stalls the first time it shows up.
+const prog = { audio: 0, models: 0 };
+const showProgress = () => {
+  const p = Math.round((0.9 * prog.audio + 0.1 * prog.models) * 100);
+  startBtn.textContent = `Загрузка… ${p}%`;
+};
+const modelsLoaded = new Promise((resolve) => {
+  const m = THREE.DefaultLoadingManager;
+  // onLoad fires right after the last loader callback; promise-based consumers (e.g. parked cars) attach
+  // their meshes a microtask later, hence the extra macrotask
+  m.onLoad = () => setTimeout(resolve, 0);
+  m.onProgress = (url, n, total) => {
+    prog.models = total ? n / total : 1;
+    showProgress();
+  };
+  m.onError = (url) => console.warn('preload failed:', url);
+  if (m.itemsTotal === 0) resolve(); // nothing pending (should not happen)
+});
+
+// The number of visible point lights is part of every lit shader's key, so each change in it recompiles
+// the whole world at once (the big hitch when a parking lot comes into view). Point lights that live
+// inside a location group (gas station, end lot) only exist while that group is shown, and those groups
+// are never on screen together: warm up the light setups "no lot" and "each lot alone".
+async function warmUp() {
+  const groups = new Map(); // top-level group -> its point lights
+  scene.traverse((o) => {
+    if (!o.isPointLight || o.parent === scene) return;
+    let top = o;
+    while (top.parent !== scene) top = top.parent;
+    if (!groups.has(top)) groups.set(top, []);
+    groups.get(top).push(o);
+  });
+  const setups = [null, ...groups.keys()];
+  // Everything shown (compile/render skip hidden objects) and nothing culled, lights of setup g only;
+  // always undone in the same task, so the game loop never draws this state.
+  const withSetup = (g, fn) => {
+    const restore = [];
+    const set = (o, k, v) => {
+      restore.push([o, k, o[k]]);
+      o[k] = v;
+    };
+    scene.traverse((o) => {
+      if (!o.visible && !o.isLight) set(o, 'visible', true);
+      if (o.frustumCulled) set(o, 'frustumCulled', false);
+    });
+    for (const [k, lights] of groups) for (const L of lights) set(L, 'visible', k === g);
+    const prevTarget = renderer.getRenderTarget();
+    // the composer's target, so tone mapping / colour space match RenderPass in game
+    renderer.setRenderTarget(composer.readBuffer);
+    try {
+      return fn();
+    } finally {
+      renderer.setRenderTarget(prevTarget);
+      for (let i = restore.length - 1; i >= 0; i--) {
+        const [o, k, v] = restore[i];
+        o[k] = v;
+      }
+    }
+  };
+  const textures = new Set();
+  scene.traverse((o) => {
+    for (const m of [o.material ?? []].flat()) {
+      for (const v of Object.values(m)) if (v?.isTexture) textures.add(v);
+      for (const u of Object.values(m.uniforms ?? {})) if (u?.value?.isTexture) textures.add(u.value);
+    }
+  });
+  for (const t of textures) renderer.initTexture(t);
+
+  // 1) compile in parallel where the driver supports it (keeps the page responsive)
+  await Promise.all(setups.map((g) => withSetup(g, () => renderer.compileAsync(scene, camera))));
+  // 2) one real frame per setup catches what compile() doesn't (shadow-map depth shaders etc.); a
+  //    frame apart so the loading label keeps painting
+  for (const g of setups) {
+    await new Promise((r) => requestAnimationFrame(r));
+    withSetup(g, () => {
+      renderer.shadowMap.needsUpdate = true;
+      renderer.render(scene, camera);
+    });
+  }
+}
+
+Promise.all([conductor.load((p) => ((prog.audio = p), showProgress())), modelsLoaded])
+  .then(async () => {
+    startBtn.textContent = 'Подготовка…';
+    await new Promise((r) => requestAnimationFrame(r)); // let the label paint
+    try {
+      await warmUp();
+    } catch (err) {
+      console.warn('warm-up failed', err);
+    }
+    startBtn.disabled = false;
+    startBtn.textContent = 'Поехали';
+  })
+  .catch((err) => {
+    startBtn.textContent = 'Ошибка загрузки трека';
+    console.error(err);
+  });
+
+startBtn.addEventListener('click', async () => {
+  startEl.classList.add('gone');
+  await conductor.start(0);
+  running = true;
+  debug = new Debug(document.getElementById('hud'), conductor, map);
+});

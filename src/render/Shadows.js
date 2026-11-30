@@ -1,0 +1,58 @@
+// Real shadow maps around the car. One directional "sky" light from above and slightly ahead casts
+// shadows from the car, traffic and roadside props onto the road. Its shadow camera follows the car,
+// covering only ~70 m ahead, so the map stays sharp. Casters and receivers are both evaluated in the
+// unbent world space, so the world-bend shader doesn't misplace the shadows.
+import * as THREE from 'three';
+
+export class Shadows {
+  constructor(renderer, scene, quality = 'high') {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.light = new THREE.DirectionalLight(0xbfc8ff, 0.9);
+    this.light.castShadow = true;
+    const size = quality === 'low' ? 1024 : 2048;
+    this.light.shadow.mapSize.set(size, size);
+    const cam = this.light.shadow.camera;
+    cam.left = -26;
+    cam.right = 26;
+    cam.top = 42;
+    cam.bottom = -42;
+    cam.near = 1;
+    cam.far = 120;
+    this.light.shadow.bias = -0.0006;
+    this.light.shadow.normalBias = 0.03;
+    this.light.shadow.radius = 3;
+    scene.add(this.light, this.light.target);
+    this.dir = new THREE.Vector3(-0.25, 1, 0.35).normalize();
+  }
+
+  // mark objects: casters cast, receivers receive (InstancedMesh works too)
+  static cast(obj, receive = false) {
+    obj.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        if (receive) o.receiveShadow = true;
+      }
+    });
+  }
+  static receive(obj) {
+    obj.traverse((o) => {
+      if (o.isMesh) o.receiveShadow = true;
+    });
+  }
+
+  // sunDir/sunUp: at dawn the shadows come from the low sun (long shadows across the road)
+  update(carX, color, intensity, sunDir, sunUp = 0) {
+    const tx = carX;
+    const tz = -22; // centre of the covered area: mostly ahead of the car
+    const d = (this._d ||= new THREE.Vector3()).copy(this.dir);
+    if (sunDir && sunUp > 0) {
+      const sun = (this._s ||= new THREE.Vector3()).set(sunDir.x, Math.max(sunDir.y, 0.22), sunDir.z).normalize();
+      d.lerp(sun, sunUp).normalize();
+    }
+    this.light.target.position.set(tx, 0, tz);
+    this.light.position.set(tx + d.x * 60, d.y * 60, tz + d.z * 60);
+    if (color) this.light.color.copy(color);
+    this.light.intensity = intensity;
+  }
+}

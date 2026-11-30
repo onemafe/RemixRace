@@ -1,0 +1,165 @@
+// Cloud layer: a flat cloud deck at CLOUD_H metres, drawn on a dome around the camera. The same noise
+// field is sampled by every lit material (render/bend.js) and the ground shader, so the clouds drop soft
+// shadows that slide over the land, road and sea at dawn (and dim the moon path on the water at night).
+//
+// The deck lives in "logical" world coordinates (scene z - D), so as we drive the clouds pass overhead
+// like real ones: fast above us, nearly still at the horizon. Wind drift is a function of song time.
+//
+// Looks per time of day:
+//   night  : dark undersides lit from below by the city glow, silver edges round the moon
+//   break  : heavy overcast; lightning lights the deck from inside
+//   dawn   : pink undersides, golden edges round the rising sun
+// Searchlight beams leave bright spots where they hit the deck.
+import * as THREE from 'three';
+import { rainLevel } from '../fx/Rain.js';
+import { CLOUD_H, CLOUD_GLSL, cloudUniforms } from '../render/cloudField.js';
+
+// cover by beat: scattered at night, overcast for the rain break, clearing for the fireworks and dawn
+const COVER = [
+  [0, 0.42],
+  [120, 0.46],
+  [176, 0.5],
+  [256, 0.36],
+  [384, 0.4],
+  [470, 0.32],
+];
+
+export class Clouds {
+  constructor(scene) {
+    this.mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        ...cloudUniforms,
+        uCam: { value: new THREE.Vector3() },
+        uKeyDir: { value: new THREE.Vector3(0, 1, 0) },
+        uKeyCol: { value: new THREE.Color() },
+        uKeyAmt: { value: 0 },
+        uDark: { value: new THREE.Color() },
+        uUnder: { value: new THREE.Color() },
+        uFlash: { value: 0 },
+        uFade: { value: 1 },
+        uBeam: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) },
+        uBeamCol: { value: new THREE.Color(0xffc6e4) },
+        uBeamI: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = position;
+          vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          gl_Position = p.xyww;
+        }`,
+      fragmentShader: /* glsl */ `
+        ${CLOUD_GLSL}
+        uniform vec3 uCam, uKeyDir, uKeyCol, uDark, uUnder, uBeamCol;
+        uniform float uKeyAmt, uFlash, uFade, uBeamI;
+        uniform vec4 uBeam[6];
+        varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir);
+          if (d.y < 0.008) discard;
+          float t = (${CLOUD_H.toFixed(1)} - uCam.y) / max(d.y, 0.03);
+          vec2 q = cl_plane(vec2(uCam.x + d.x * t, uCam.z + d.z * t - uCloudD));
+          float n = cl_field(q, 5);
+          // towards the horizon the deck is too far to resolve: settle to an even, thinner band
+          float far = smoothstep(0.22, 0.03, d.y);
+          n = mix(n, 0.48 + uCloudCover * 0.18, far * 0.75);
+          float dens = cl_density(n);
+          // light from the moon / sun: brighter where the field thins out towards it
+          vec2 L = normalize(uKeyDir.xz + vec2(1e-4));
+          float nL = cl_field(q + L * 0.05, 4);
+          float shade = clamp(0.5 + (n - nL) * 6.0, 0.0, 1.0);
+          vec3 col = uDark + uKeyCol * uKeyAmt * shade * (0.35 + 0.65 * (1.0 - dens));
+          // city glow (night) / sunrise (dawn) from below, strongest low over the horizon
+          col += uUnder * (1.0 - smoothstep(0.0, 0.5, d.y)) * (0.7 + 0.3 * (1.0 - dens));
+          // silver lining round the light
+          float rim = max(dot(d, uKeyDir), 0.0);
+          col += uKeyCol * uKeyAmt * (pow(rim, 40.0) * 3.0 + pow(rim, 8.0) * 0.35) * (1.0 - 0.6 * dens);
+          // searchlight spots on the cloud base
+          float sp = 0.0;
+          for (int i = 0; i < 6; i++) {
+            float a = 1.0 - dot(d, uBeam[i].xyz);
+            sp += uBeam[i].w * (exp(-a / 0.0004) + 0.3 * exp(-a / 0.004));
+          }
+          col += uBeamCol * sp * uBeamI * (0.4 + 0.6 * dens);
+          // lightning inside the deck
+          col += vec3(0.6, 0.66, 0.95) * uFlash * (0.4 + n) * 1.6;
+          float alpha = dens * smoothstep(0.008, 0.1, d.y) * uFade;
+          gl_FragColor = vec4(col, alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(880, 48, 24), this.mat);
+    // after the stars, halo and moon (so the moon slips behind clouds), before the distant ridges
+    this.mesh.renderOrder = -1.4;
+    this.mesh.frustumCulled = false;
+    scene.add(this.mesh);
+    this._v = new THREE.Vector3();
+    this._p = new THREE.Vector3();
+    this._c = new THREE.Color();
+  }
+
+  // atmo: Atmosphere (sun/moon dirs, sunUp, mist); sky: sky uniforms; beams: searchlight meshes
+  update(c, D, camera, atmo, sky, keyLight, beams, flash) {
+    const u = this.mat.uniforms;
+    const beat = c.beat;
+    this.mesh.position.copy(camera.position);
+    u.uCam.value.copy(camera.position);
+    cloudUniforms.uCloudD.value = D;
+    // slow wind from the sea (left, ahead) — song time, so seeking keeps the clouds in place
+    cloudUniforms.uCloudWind.value.set(c.ts * 5.5, c.ts * 2.2); // edit time: no jump at a short-edit cut
+    let cover = COVER[COVER.length - 1][1];
+    for (let i = 0; i < COVER.length - 1; i++) {
+      if (beat < COVER[i + 1][0]) {
+        const f = THREE.MathUtils.smoothstep(c.S(beat), c.S(COVER[i][0]), c.S(COVER[i + 1][0]));
+        cover = COVER[i][1] + (COVER[i + 1][1] - COVER[i][1]) * f;
+        break;
+      }
+    }
+    // the downpour in the break closes the sky
+    cloudUniforms.uCloudCover.value = cover + 0.42 * THREE.MathUtils.smoothstep(rainLevel(beat), 0.35, 0.9);
+
+    const day = atmo.sunUp ?? 0;
+    const sunIsKey = atmo.sunDir.y > -0.02;
+    u.uKeyDir.value.copy(sunIsKey ? atmo.sunDir : atmo.moonDir);
+    // moon: cool and faint; sun: warm, grows as it rises
+    u.uKeyCol.value.set(sunIsKey ? 0xffc890 : 0xb8c8ff);
+    u.uKeyAmt.value = sunIsKey ? 0.25 + 1.6 * day : 0.22 * Math.max(0, Math.min(1, (atmo.moonDir.y + 0.04) / 0.1));
+    const top = sky.top.value;
+    const mid = sky.mid.value;
+    const hor = sky.horizon.value;
+    // undersides: a touch darker than the sky behind at night, pink-violet at dawn
+    u.uDark.value.copy(mid).lerp(top, 0.45).multiplyScalar(0.85).lerp(this._c.copy(hor).multiplyScalar(0.55), 0.15 + 0.35 * day);
+    u.uUnder.value.copy(hor).multiplyScalar((0.16 + 0.1 * sky.glow.value) * (1 + 1.2 * day));
+    u.uFlash.value = flash;
+    // inside the cliff mist the deck fades into the fog
+    u.uFade.value = 1 - 0.75 * (atmo.mist ?? 0);
+
+    // searchlights: direction from the camera to where each beam meets the deck
+    beams.forEach((beam, k) => {
+      const dir = this._v.set(0, 1, 0).applyEuler(beam.rotation);
+      const out = u.uBeam.value[k];
+      const tt = (CLOUD_H - beam.position.y) / Math.max(dir.y, 1e-3);
+      if (dir.y < 0.2 || tt > 700) {
+        out.w = 0;
+        return;
+      }
+      // beam.position is in skyRig space (rig sits at the camera's x/z, y = 0)
+      this._p.copy(beam.position).addScaledVector(dir, tt);
+      this._p.y -= camera.position.y;
+      this._p.normalize();
+      out.set(this._p.x, this._p.y, this._p.z, 1);
+    });
+    u.uBeamI.value = c.beamLevel * (0.25 + c.pulse * 0.9) * 1.4;
+
+    // sun shadows: only once the sun is up and actually lighting the ground
+    cloudUniforms.uCloudShadow.value = 0.6 * THREE.MathUtils.smoothstep(day, 0.25, 0.8) * (keyLight.intensity > 0.3 ? 1 : keyLight.intensity / 0.3);
+    const sd = atmo.sunDir;
+    const k = (CLOUD_H / Math.max(sd.y, 0.08)) * 0.25; // shortened: a very low sun would push them km away
+    cloudUniforms.uCloudSunOff.value.set(sd.x * k, sd.z * k);
+  }
+}

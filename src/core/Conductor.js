@@ -7,6 +7,38 @@
 
 const HEADROOM = 1 / 0.8;
 
+function setPlaybackSession() {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+  } catch {
+    /* not supported */
+  }
+}
+
+// 0.1 s of 8-bit mono silence as a WAV blob URL (for the iOS unlock element)
+let _silentUrl = null;
+function silentWavUrl() {
+  if (_silentUrl) return _silentUrl;
+  const n = 800;
+  const b = new DataView(new ArrayBuffer(44 + n));
+  const str = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF');
+  b.setUint32(4, 36 + n, true);
+  str(8, 'WAVEfmt ');
+  b.setUint32(16, 16, true);
+  b.setUint16(20, 1, true); // PCM
+  b.setUint16(22, 1, true); // mono
+  b.setUint32(24, 8000, true);
+  b.setUint32(28, 8000, true);
+  b.setUint16(32, 1, true);
+  b.setUint16(34, 8, true);
+  str(36, 'data');
+  b.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) b.setUint8(44 + i, 128);
+  _silentUrl = URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
+  return _silentUrl;
+}
+
 export class Conductor {
   constructor(urls) {
     this.urls = urls; // { mix, bass }
@@ -22,6 +54,8 @@ export class Conductor {
 
   // onProgress(0..1): bytes downloaded over both files (decoding follows the download).
   async load(onProgress = () => {}) {
+    // iOS: Web Audio defaults to the "ambient" audio session, which the silent switch mutes
+    setPlaybackSession();
     const AC = window.AudioContext || window.webkitAudioContext;
     this.ctx = new AC({ latencyHint: 'interactive' });
     const got = [0, 0];
@@ -92,8 +126,35 @@ export class Conductor {
     return this.buffers ? this.buffers.mix.duration : 0;
   }
 
+  // Call synchronously inside the user's tap: mobile browsers only start audio from a gesture.
+  unlock() {
+    setPlaybackSession();
+    // older iOS (no audioSession API): a playing media element switches the page to the "playback"
+    // category, so the silent switch no longer mutes us; it plays silence on a loop
+    if (!this._unlockEl) {
+      const a = (this._unlockEl = document.createElement('audio'));
+      a.src = silentWavUrl();
+      a.loop = true;
+      a.setAttribute('playsinline', '');
+      a.play().catch(() => {});
+    }
+    if (!this.ctx) return;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    // a one-sample buffer started inside the gesture fully unlocks older WebKit
+    const s = this.ctx.createBufferSource();
+    s.buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+    s.connect(this.ctx.destination);
+    s.start(0);
+  }
+
+  // iOS puts the context into "interrupted" after a call, Siri or a trip to the background; bring it
+  // back on the next tap (a "suspended" context is our own pause and stays paused).
+  resumeIfInterrupted() {
+    if (this.ctx && this.ctx.state === 'interrupted') this.ctx.resume().catch(() => {});
+  }
+
   async start(at = 0) {
-    if (this.ctx.state === 'suspended') await this.ctx.resume();
+    if (this.ctx.state !== 'running') await this.ctx.resume();
     this._stopSources();
     at = Math.max(0, Math.min(at, this.duration - 0.05));
     const when = this.ctx.currentTime + 0.03; // both layers start on the exact same sample

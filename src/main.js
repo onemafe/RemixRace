@@ -332,7 +332,10 @@ Promise.all([conductor.load((p) => ((prog.audio = p), showProgress())), modelsLo
     console.error(err);
   });
 
+// iOS also counts the first touch of the page as a chance to unlock audio
+addEventListener('pointerdown', () => (running ? conductor.resumeIfInterrupted() : conductor.unlock()), { capture: true });
 startBtn.addEventListener('click', async () => {
+  conductor.unlock(); // must run synchronously inside the tap
   startEl.classList.add('gone');
   await conductor.start(0);
   running = true;

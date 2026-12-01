@@ -12,6 +12,20 @@ const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 const R = 0.35;
 export const SHOT = [222, 232]; // beats of the orbit shot in the break
 export const APPEAR = 212; // beat she enters from behind the camera (the break's calm traffic is gone by then)
+// the wink: the pop-up on our side drops once the orbit has swung round to a front three-quarter
+// view (both lamps in shot, earlier the camera sees her side-on), and pops back up on the guitar
+// note at 231.5
+const WINK = [230.3, 231.5]; // beats: starts closing, starts popping back up
+
+// how far a pop-up headlight is open (1 = up) during the wink: a drop, a short hold, and a spring
+// back up with a small overshoot, like the real motors
+function winkOpen(beat) {
+  const down = ss(WINK[0], WINK[0] + 0.35, beat);
+  const up = ss(WINK[1], WINK[1] + 0.3, beat);
+  const after = beat - (WINK[1] + 0.3);
+  const bounce = after > 0 ? 0.12 * Math.sin(after * 14) * Math.exp(-after * 6) : 0;
+  return 1 - down + up + bounce;
+}
 
 export class PinkCompanion {
   constructor(scene, map, start = 192) {
@@ -90,13 +104,26 @@ export class PinkCompanion {
     for (const wp of this.car.userData.wipers ?? []) {
       wp.obj.quaternion.copy(wp.base).multiply(this._q.setFromAxisAngle(this._y, wiperAngle(beat + 0.5, wp.rear)));
     }
-    // headlights blink on the guitar
-    if (!this._head) this.car.traverse((o) => o.isMesh && [].concat(o.material).forEach((m) => m.name === 'Glow_Head' && (this._head = m)));
-    if (this._head) {
+    // pop-up headlights: up while she drives; the one facing the orbit camera winks (the camera
+    // circles on her outer side, so that lamp is the one in full view: she winks at the player)
+    const pods = this.car.userData.popups;
+    if (pods) {
+      const near = this.side > 0 ? 'R' : 'L'; // she's on our right -> camera on her right
+      for (const [k, p] of Object.entries(pods)) {
+        const open = k === near ? winkOpen(beat) : 1;
+        p.obj.rotation.x = p.closed * (1 - open);
+      }
+    }
+    // headlights blink on the guitar (one glow material per lamp mesh)
+    if (!this._heads?.length) {
+      this._heads = [];
+      this.car.traverse((o) => o.isMesh && [].concat(o.material).forEach((m) => m.name === 'Glow_Head' && !this._heads.includes(m) && this._heads.push(m)));
+    }
+    if (this._heads.length) {
       let last = -1e9;
       for (const n of this.notes) if (n <= t) last = n;
       const k = 0.35 + 3.5 * Math.exp(-(t - last) * 6);
-      this._head.color.copy(this._head.userData.baseColor).multiplyScalar(k);
+      for (const m of this._heads) m.color.copy(m.userData.baseColor).multiplyScalar(k);
     }
   }
 }

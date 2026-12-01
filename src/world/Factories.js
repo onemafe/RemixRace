@@ -186,6 +186,13 @@ export function loadModel(url, target) {
         if (m) wipers.push({ obj: o, base: o.quaternion.clone(), rear: m[1] === 'Rear' });
       });
       if (wipers.length) target.userData.wipers = wipers;
+      // pop-up headlights: hinge pivot, axle along X; exported closed, rotation.x = 0 is fully open
+      const popups = {};
+      root.traverse((o) => {
+        const m = /(?:^|_)Popup_(L|R)$/.exec(o.name);
+        if (m && !popups[m[1]]) popups[m[1]] = { obj: o, closed: o.rotation.x };
+      });
+      if (Object.keys(popups).length) target.userData.popups = popups;
     },
     undefined,
     (err) => console.warn('model load failed, keeping blocking:', url, err),

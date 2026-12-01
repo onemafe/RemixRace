@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { LANES, LANE_W, ROAD_HALF, laneX } from '../world/World.js';
 import { PARK_X } from '../world/Factories.js';
+import { KICK_IN } from '../core/TrackMap.js';
 
 const X_LIMIT = ROAD_HALF - 1.1;
 const KEY_SPEED = 13; // m/s lateral with keys
@@ -38,12 +39,13 @@ export class Player {
     return Math.round(this.x / LANE_W + (LANES - 1) / 2);
   }
 
-  update(dt, D, speed) {
+  update(dt, D, speed, beat) {
     const inp = this.input;
     const parkStart = this.endDistance - PARK_IN;
 
-    if (D < PULL_OUT[1]) {
-      // leave the stall and merge into the centre lane
+    if (D < PULL_OUT[1] || beat < KICK_IN) {
+      // leave the stall and merge into the centre lane; hold it there until the first kick
+      // (the intro is a cutscene: control is handed over when the letterbox opens)
       this.autopilot = true;
       this.target = THREE.MathUtils.lerp(PARK_X, laneX((LANES - 1) / 2), smooth(PULL_OUT[0], PULL_OUT[1], D));
       if (dt === 0 || D < 0.01) this.x = this.target; // seek / parked: snap

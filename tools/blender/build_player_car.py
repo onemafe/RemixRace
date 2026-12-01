@@ -20,13 +20,11 @@ import bpy
 from mathutils import Euler, Matrix
 
 OUT = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else globals().get("OUT_DIR", "C:/Vibecoding/RemixRace/assets/blender")
-# VARIANT "player" (pearl coupe) or "pink" (the companion car: pink shooting-brake, white stripe)
-VARIANT = globals().get("VARIANT", "player")
-PINK = VARIANT == "pink"
+# (the pink companion car has its own script: build_pink_car.py)
 os.makedirs(OUT, exist_ok=True)
 
 # ---------------------------------------------------------------- collection
-COLL_NAME = "PinkCar" if PINK else "PlayerCar"
+COLL_NAME = "PlayerCar"
 coll = bpy.data.collections.get(COLL_NAME) or bpy.data.collections.new(COLL_NAME)
 if coll.name not in [c.name for c in bpy.context.scene.collection.children]:
     bpy.context.scene.collection.children.link(coll)
@@ -62,15 +60,15 @@ def mat(name, hexcol, metal=0.0, rough=0.5, emit=False, coat=0.0):
 
 
 M = {
-    "body": mat("Body_Pink", 0xFF5FA8, metal=0.3, rough=0.25, coat=1.0) if PINK else mat("Body_Pearl", 0xECEAF2, metal=0.35, rough=0.22, coat=1.0),
+    "body": mat("Body_Pearl", 0xECEAF2, metal=0.35, rough=0.22, coat=1.0),
     "lower": mat("Body_Graphite", 0x2A2C34, metal=0.5, rough=0.35),
-    "stripe": mat("Body_White", 0xF6F2F4, metal=0.2, rough=0.3, coat=0.6) if PINK else mat("Body_Coral", 0xFF6F59, metal=0.2, rough=0.3, coat=0.6),
+    "stripe": mat("Body_Coral", 0xFF6F59, metal=0.2, rough=0.3, coat=0.6),
     "glass": mat("Glass_Tint", 0x0D1220, metal=0.9, rough=0.05),
     "tyre": mat("Tyre", 0x141414, rough=0.85),
     "rim": mat("Rim", 0xD7DAE2, metal=0.4, rough=0.35),
     "tail": mat("Glow_Tail", 0xFF2A4A, emit=True),
     "head": mat("Glow_Head", 0xF4F8FF, emit=True),
-    "neon": mat("Glow_NeonPink", 0xFFD0E8, emit=True) if PINK else mat("Glow_Neon", 0x3DE8FF, emit=True),
+    "neon": mat("Glow_Neon", 0x3DE8FF, emit=True),
 }
 
 
@@ -156,8 +154,6 @@ def body_section(y, hw, zb, zs, zt):
 # ---------------------------------------------------------------- cabin: faceted trapezoid INSIDE the shoulders
 # station: (y, z_top); None = the glass meets the body (zero-height station)
 CABIN = [(-1.95, None), (-1.15, 1.14), (-0.30, 1.28), (0.40, 1.27), (0.95, None)]
-if PINK:  # shooting brake: long flat roof that ends in a near-vertical tailgate
-    CABIN = [(-2.0, None), (-1.85, 1.24), (-0.30, 1.30), (0.40, 1.29), (0.95, None)]
 
 
 def cabin_rings():
@@ -186,7 +182,7 @@ def cabin_key(a, k):
 # the body shell is its own closed mesh: the wheel arches are boolean-cut from it alone
 shell = Builder(["body", "lower"])
 shell.ring_loft([body_section(*s) for s in BODY], lambda a, k: "lower" if k == 0 else "body")
-body = shell.to_object("Pink_Body" if PINK else "Car_Body")
+body = shell.to_object("Car_Body")
 
 b = Builder(["body", "lower", "stripe", "glass", "tail", "head", "neon"])
 b.ring_loft(cabin_rings(), cabin_key)
@@ -218,7 +214,7 @@ b.box("head", (0.42, 0.04, 0.045), (-0.46, 2.245, 0.44), (0, 0, math.radians(-10
 b.box("head", (0.42, 0.04, 0.045), (0.46, 2.245, 0.44), (0, 0, math.radians(10)))
 b.box("neon", (0.02, 2.1, 0.02), (-0.99, 0.0, 0.235))
 b.box("neon", (0.02, 2.1, 0.02), (0.99, 0.0, 0.235))
-detail = b.to_object("Pink_Detail" if PINK else "Car_Detail")
+detail = b.to_object("Car_Detail")
 
 # ---------------------------------------------------------------- wheels: separate objects, pivot at centre
 WHEEL_R = 0.35
@@ -231,7 +227,7 @@ for name, (x, y) in WHEELS.items():
     for k in range(5):  # dark spokes over the rim, so the spin reads
         a = 2 * math.pi * k / 5
         w.box("tyre", (0.03, 0.05, 0.2), (side * 0.137, math.sin(a) * 0.1, math.cos(a) * 0.1), (a, 0, 0))
-    ob = w.to_object(("Pink_" if PINK else "") + name)
+    ob = w.to_object(name)
     ob.location = (x, y, WHEEL_R)
 
 # ---------------------------------------------------------------- wheel arches: boolean cut-outs
@@ -297,20 +293,20 @@ def wiper(name, pivot, frame, length):
 rear_y0, rear_y1 = CABIN[0][0], CABIN[1][0]
 rf = glass_frame(rear_y0, rear_y1)
 rp = Vector((0, rear_y0, rf[3])) + rf[1] * 0.07 + rf[2] * 0.015
-wiper(("Pink_" if PINK else "") + "Wiper_Rear", rp, rf, 0.5)
+wiper("Wiper_Rear", rp, rf, 0.5)
 
 front_y0, front_y1 = CABIN[-1][0], CABIN[-2][0]
 ff = glass_frame(front_y0, front_y1, xdir=-1)  # blades rest pointing left, pivots on the right
 for nm, px in (("Wiper_FL", -0.05), ("Wiper_FR", 0.55)):
     fp = Vector((px, front_y0, ff[3])) + ff[1] * 0.06 + ff[2] * 0.015
-    wiper(("Pink_" if PINK else "") + nm, fp, ff, 0.56)
+    wiper(nm, fp, ff, 0.56)
 
 tris = sum(len(p.vertices) - 2 for o in coll.objects for p in o.data.polygons)
 dims = tuple(round(d, 2) for d in body.dimensions)
 print(f"PlayerCar: {len(coll.objects)} objects, ~{tris} tris, body dims {dims}")
 
 # ---------------------------------------------------------------- export
-glb = os.path.join(OUT, "pink_car.glb" if PINK else "player_car.glb")
+glb = os.path.join(OUT, "player_car.glb")
 for o in bpy.context.scene.objects:
     if o is not None:
         o.select_set(False)

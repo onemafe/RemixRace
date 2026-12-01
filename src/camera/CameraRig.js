@@ -3,14 +3,16 @@
 //   chase  : behind and above, lags softly behind lateral moves, no roll, lens widens with speed
 //   ending : once parked, a slow crane up and back over the two cars
 import * as THREE from 'three';
-import { MAX_SPEED } from '../core/TrackMap.js';
+import { MAX_SPEED, KICK_IN } from '../core/TrackMap.js';
 import { SHOT } from '../traffic/PinkCompanion.js';
 import { elev } from '../render/bend.js';
 
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 
 const HOLD = [0, 16]; // beats: slow arc + push-in on the parked car
-const INTRO = [16, 58]; // beats: orbit from front to chase as the car pulls out
+// beats: orbit from front to chase as the car pulls out; it lands behind the car exactly on the first
+// kick, as the letterbox snaps open and the player gets control
+const INTRO = [16, KICK_IN];
 const HOLD_OVERLAP = 10; // beats the hold drift keeps easing out into the orbit
 const ORBIT_FROM = -2.35; // radians around the car (0 = straight behind)
 const CRANE_AFTER_STOP = [4, 60]; // beats after the car stops: final crane

@@ -12,6 +12,8 @@ const SECTION_SPEED = {
   outro: 30,
 };
 export const MAX_SPEED = 78;
+// beat of the first kick: the letterbox opens, the intro camera lands behind the car, control is handed over
+export const KICK_IN = 64;
 // how fast speed follows the section target, per beat: drops punch in hard, the rest eases
 const RESPONSE = { drop1: 0.3, drop2: 0.3, peak: 0.25 };
 const DEPART_BEAT = 16; // car stays parked for the first 4 bars (establishing shot)

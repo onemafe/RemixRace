@@ -2,7 +2,8 @@
 //   fade in from black, letterbox + title card through the intro, a tension squeeze in the last two
 //   bars before the kick, then a flash and the bars snap open on the first kick (bar 16).
 //   In the outro the bars come back, the credits return and the picture fades to black.
-const KICK_IN = 64; // beat of the first kick
+import { KICK_IN } from '../core/TrackMap.js';
+
 const ss = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);

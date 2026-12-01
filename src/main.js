@@ -138,9 +138,9 @@ function frame(now) {
 
   const fxState = fx.update(t);
   const playing = running && !conductor.paused;
-  player.update(running && !conductor.paused ? dt : 0, D, speed);
-  // build-up into drop 2 (last 2 bars of the break): lights die, rain hangs in the air
   const B = fxState.beat;
+  player.update(running && !conductor.paused ? dt : 0, D, speed, B);
+  // build-up into drop 2 (last 2 bars of the break): lights die, rain hangs in the air
   fxState.buildup = THREE.MathUtils.smoothstep(B, 248, 255.6) * (B < 256 ? 1 : 0);
   fxState.dropFlash = B >= 256 ? Math.exp(-(B - 256) * 1.2) : 0;
   fxState.neonLevel *= 1 - fxState.buildup;

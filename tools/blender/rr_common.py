@@ -145,8 +145,27 @@ def render_views(out_png_prefix, views, objects_to_show=None):
         o.hide_render = False
 
 
+def _ao_attr(me):
+    """the vertex colour attribute "AO" (exported as COLOR_0), created white if missing, made active"""
+    if "AO" not in me.color_attributes:
+        me.color_attributes.new("AO", "FLOAT_COLOR", "POINT")
+        for d in me.color_attributes["AO"].data:
+            d.color = (1, 1, 1, 1)
+    me.color_attributes.active_color = me.color_attributes["AO"]
+    return me.color_attributes["AO"]
+
+
+def tint_vertex_colour(me, hexcol):
+    """piece colour into RGB, keeping the baked AO in alpha (see bake_ao)"""
+    c = srgb(hexcol)
+    for d in _ao_attr(me).data:
+        d.color = (c[0], c[1], c[2], d.color[3])
+
+
 def bake_ao(objects, distance=1.2, samples=48, ground=True):
-    """Bake ambient occlusion into a vertex colour attribute "AO" on each object (exported as COLOR_0).
+    """Bake ambient occlusion into the ALPHA of the vertex colour attribute "AO" on each object
+    (exported as COLOR_0); RGB stays white for the piece colour (tint_vertex_colour). Colour and AO
+    stay separate, so the game decides how much AO to keep (render/stylize.js, look.bakedAO).
     Only `objects` (plus a temporary ground plane) are visible to the bake."""
     sc = bpy.context.scene
     prev_engine = sc.render.engine
@@ -181,6 +200,9 @@ def bake_ao(objects, distance=1.2, samples=48, ground=True):
     for o in hidden:
         o.hide_render = False
     sc.render.engine = prev_engine
+    for o in objects:  # AO (grey) -> alpha, RGB white
+        for d in o.data.color_attributes["AO"].data:
+            d.color = (1, 1, 1, d.color[0])
 
 
 # ---------------------------------------------------------------- modelling in game axes
@@ -431,19 +453,10 @@ class Kit:
         if ao and solid:
             bake_ao(solid, distance=ao_distance, samples=samples, ground=ground)
         for (cat, col), ob in obs.items():
-            c = srgb(col)
-            me = ob.data
-            if "AO" not in me.color_attributes:
-                me.color_attributes.new("AO", "FLOAT_COLOR", "POINT")
-                for dd in me.color_attributes["AO"].data:
-                    dd.color = (1, 1, 1, 1)
             if cat.startswith("Glow"):
-                for dd in me.color_attributes["AO"].data:
+                for dd in _ao_attr(ob.data).data:
                     dd.color = (1, 1, 1, 1)
-            me.color_attributes.active_color = me.color_attributes["AO"]
-            for dd in me.color_attributes["AO"].data:
-                a = dd.color
-                dd.color = (a[0] * c[0], a[1] * c[1], a[2] * c[2], 1.0)
+            tint_vertex_colour(ob.data, col)
         out = {}
         cats = order or list(dict.fromkeys(cat for cat, _ in obs))
         for cat in cats:

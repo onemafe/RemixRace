@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { rainLevel } from '../fx/Rain.js';
 import { CLOUD_H, CLOUD_GLSL, cloudUniforms } from '../render/cloudField.js';
 import { ch } from '../theme.js';
+import { SOFT_STEPS_GLSL } from '../render/stylize.js';
 
 // cover by beat: scattered at night, overcast for the rain break, clearing for the fireworks and dawn
 const COVER = [
@@ -25,8 +26,8 @@ const COVER = [
   [470, 0.32],
 ];
 
-// painted look (tuning panel): 0 = soft photographic deck, 1 = flat painted shapes in 2-3 tones with a
-// moonlit edge
+// painted look (render/look.js cloudPaint / cloudEdge): 0 = soft photographic deck, 1 = flat painted
+// shapes in 2-3 tones with a moonlit edge
 export const skyLook = {
   uPaint: { value: 0.85 },
   uEdgeGlow: { value: 1.0 },
@@ -65,10 +66,7 @@ export class Clouds {
         ${CLOUD_GLSL}
         uniform vec3 uCam, uKeyDir, uKeyCol, uDark, uUnder, uBeamCol;
         uniform float uKeyAmt, uFlash, uFade, uBeamI, uPaint, uEdgeGlow;
-        float softSteps(float x, float n, float soft) {
-          float y = x * n;
-          return (floor(y) + smoothstep(0.5 - soft, 0.5 + soft, fract(y))) / n;
-        }
+        ${SOFT_STEPS_GLSL}
         uniform vec4 uBeam[6];
         varying vec3 vDir;
         void main() {

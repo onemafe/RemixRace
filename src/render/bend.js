@@ -5,7 +5,6 @@
 // has in that very direction (same gradient as the sky dome), so a tower top dissolves into blue sky
 // and its base into the pink horizon — no hard silhouettes popping out of the haze.
 import * as THREE from 'three';
-import { CLOUD_GLSL, cloudUniforms } from './cloudField.js';
 import { patchStylize } from './stylize.js';
 
 export const bendUniforms = {
@@ -66,7 +65,7 @@ export const skyFogUniforms = {
   uMistMix: { value: 0 }, // 0 = pure sky colour, 1 = flat fog colour (inside the cliff clouds)
   // painted depth: each object takes its haze from its own distance, rounded to a few layers, so far
   // things sit in flat planes like a painted backdrop (big surfaces like the ground keep the smooth haze)
-  uFogLayers: { value: new THREE.Vector2(0.75, 4) }, // amount, number of layers
+  uFogLayers: { value: new THREE.Vector2(0.75, 4) }, // amount, number of layers (render/look.js)
 };
 
 const PATCH = /* glsl */ `
@@ -77,16 +76,6 @@ const PATCH = /* glsl */ `
   float bz = max(0.0, -mvPosition.z);
   mvPosition.xy += uBend * bz * bz;
   gl_Position = projectionMatrix * mvPosition;
-}
-`;
-
-// soft cloud shadows: dim the direct light (sun) under the clouds, never the emissive / neon parts
-const CLOUD_SHADOW_FRAG = /* glsl */ `
-#include <lights_fragment_end>
-if ( uCloudShadow > 0.001 ) {
-  float cshade = 1.0 - uCloudShadow * cloudShadowAt( vCloudW );
-  reflectedLight.directDiffuse *= cshade;
-  reflectedLight.directSpecular *= cshade;
 }
 `;
 
@@ -110,8 +99,27 @@ const FOG_FRAG = /* glsl */ `
 #endif
 `;
 
-// depth of the object's own origin (per instance for instanced meshes)
-const OBJ_DEPTH = /* glsl */ `
+// vCloudW = unbent world position (sky fog, the lighting in render/stylize.js, cloud shadows)
+const VERT_PARS = /* glsl */ `
+uniform vec2 uBend;
+varying vec3 vFogDir;
+varying vec3 vCloudW;
+varying float vObjDepth;
+${ELEV_GLSL}
+`;
+const FRAG_PARS = /* glsl */ `
+uniform vec3 uSkyTop, uSkyMid, uSkyHor;
+uniform float uSkyGlow, uMistMix;
+uniform vec2 uFogLayers;
+varying vec3 vFogDir;
+varying vec3 vCloudW;
+varying float vObjDepth;
+`;
+
+// sky-fog direction + depth of the object's own origin (per instance for instanced meshes)
+const FOG_VERTEX = /* glsl */ `
+#include <fog_vertex>
+vFogDir = transpose( mat3( viewMatrix ) ) * mvPosition.xyz;
 #ifdef USE_INSTANCING
   vObjDepth = - ( modelViewMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).z;
 #else
@@ -121,21 +129,14 @@ const OBJ_DEPTH = /* glsl */ `
 
 // Patch a compiled-shader object (use inside any onBeforeCompile).
 export function patchBend(shader) {
-  Object.assign(shader.uniforms, bendUniforms);
-  Object.assign(shader.uniforms, skyFogUniforms);
-  const lit = shader.fragmentShader.includes('#include <lights_fragment_end>');
-  if (lit) Object.assign(shader.uniforms, cloudUniforms);
+  Object.assign(shader.uniforms, bendUniforms, skyFogUniforms);
   shader.vertexShader =
-    'uniform vec2 uBend;\nvarying vec3 vFogDir;\nvarying vec3 vCloudW;\nvarying float vObjDepth;\n' +
-    ELEV_GLSL +
+    VERT_PARS +
     shader.vertexShader
       .replace('#include <project_vertex>', PATCH)
-      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvFogDir = transpose( mat3( viewMatrix ) ) * mvPosition.xyz;\n' + OBJ_DEPTH);
-  shader.fragmentShader =
-    'uniform vec3 uSkyTop, uSkyMid, uSkyHor;\nuniform float uSkyGlow, uMistMix;\nuniform vec2 uFogLayers;\nvarying vec3 vFogDir;\nvarying vec3 vCloudW;\nvarying float vObjDepth;\n' +
-    (lit ? CLOUD_GLSL : '') +
-    shader.fragmentShader.replace('#include <fog_fragment>', FOG_FRAG).replace('#include <lights_fragment_end>', CLOUD_SHADOW_FRAG);
-  if (lit) patchStylize(shader); // toon light, street lamps, rim (render/stylize.js)
+      .replace('#include <fog_vertex>', FOG_VERTEX);
+  shader.fragmentShader = FRAG_PARS + shader.fragmentShader.replace('#include <fog_fragment>', FOG_FRAG);
+  patchStylize(shader); // lit materials: toon light, cloud shadows, street lamps, rim (render/stylize.js)
 }
 
 export function bendMaterial(material) {

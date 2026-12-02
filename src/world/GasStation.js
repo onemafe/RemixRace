@@ -28,7 +28,6 @@ function loadStationModels(onLoad) {
         if (!o.isMesh) return;
         const name = o.name.split('_')[0] || o.parent?.name.split('_')[0];
         const m = o.material;
-        if (m.isMeshStandardMaterial) m.envMapIntensity = 0.55;
         const mesh = new THREE.Mesh(o.geometry.clone().applyMatrix4(o.matrixWorld), bendMaterial(m));
         mesh.name = o.name;
         mesh.castShadow = mesh.receiveShadow = true;
@@ -317,7 +316,7 @@ export function makeGasStation(mats, PARK_X, map) {
   }
 
   // ------------------------------------------------------------------ puddles
-  const puddleMat = std({ color: 0x07080e, roughness: 0.05, metalness: 0.85, envMapIntensity: 1.4 });
+  const puddleMat = std({ color: 0x07080e, roughness: 0.05, metalness: 0.85 });
   for (const [x, z, sx, sz, r] of [[X + 4.4, 5.5, 1.6, 0.9, 0.3], [X + 0.6, -6.5, 1.2, 0.7, -0.5], [X + 8.8, 2.5, 1.9, 1.0, 1.1], [X + 3.8, -9.8, 2.2, 1.1, 0.2], [X - 2.2, 4.5, 1.3, 0.8, 0.8], [X + 10.5, 11.5, 2.4, 1.2, -0.3]]) {
     const p = new THREE.Mesh(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), puddleMat);
     p.position.set(x, 0.03, z);

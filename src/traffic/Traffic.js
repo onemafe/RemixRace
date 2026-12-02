@@ -16,7 +16,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bendMaterial } from '../render/bend.js';
-import { glowMat, makeShadowMaterial, crease, CREASE_VEHICLE } from '../world/Factories.js';
+import { glowMat, makeShadowMaterial, crease, CREASE } from '../world/Factories.js';
 import { LANES, laneX, AHEAD, BEHIND, hash } from '../world/road.js';
 import { SPECIAL, surfaceAt, buildSpecialModels, PARTY_CONES } from './SpecialCars.js';
 import { ch } from '../theme.js';
@@ -347,7 +347,7 @@ export class Traffic {
         const geo = (name) => {
           const o = gltf.scene.getObjectByName(name);
           const mesh = o?.isMesh ? o : o?.children.find((c) => c.isMesh);
-          return mesh ? crease(mesh.geometry.clone().applyMatrix4(mesh.matrixWorld), CREASE_VEHICLE) : null; // one tone per panel
+          return mesh ? crease(mesh.geometry.clone().applyMatrix4(mesh.matrixWorld), CREASE) : null; // one tone per panel
         };
         const paint = bendMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, metalness: 0.25, vertexColors: true }));
         // white: the dark pieces carry their colours (glass, rubber, chrome, plates) in the vertex colours

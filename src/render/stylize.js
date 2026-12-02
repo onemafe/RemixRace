@@ -1,29 +1,38 @@
 // Stylised lighting for every lit material (MeshStandard / MeshPhysical, incl. GLB models). Injected by
 // patchBend (render/bend.js), so nothing else has to opt in. What it changes:
 //
-//   toon     : direct light (moon / sun, headlights, tunnel lights) falls off in 2-3 soft tones instead
-//              of a smooth Lambert gradient ("wrapped", so the terminator is soft and a bit wider)
+//   toon     : direct light falls off in 2-3 soft tones instead of a smooth Lambert gradient ("wrapped",
+//              so the terminator is soft and a bit wider). Only the key light (moon / sun, the one
+//              directional light, render/Shadows.js) draws the tone shapes; near lights (headlights,
+//              tunnel and lot lights, street lamps) shade almost smoothly
+//   clouds   : the key light is dimmed under the cloud deck (soft moving shadows at dawn)
 //   ambient  : sky + environment light are weaker and tinted, so the lit and the shadowed sides of a
-//              thing really differ (the main reason the world looked flat)
+//              thing really differ
 //   lamps    : the street lamps light everything around them. They stand on a fixed grid (every 32 m,
 //              left and right rows 16 m apart), so the shader finds the 2 nearest lamps of each row
 //              from the fragment's road distance and lights it analytically: warm pools in soft bands,
 //              a cone pointing down, a highlight on glossy things. No real lights: cheap on phones and
 //              no shader recompiles when lamps come and go. On/off per lamp comes from a small uniform
 //              array (lamps that don't exist, the lots, the dawn switch-off)
-//   shadows  : the shadow map of the key light (render/Shadows.js) also blocks the lamp light, so
-//              cars and props drop coloured shadows inside the pools (the ambient tint shows through)
+//   shadows  : the key light's shadow map also blocks the lamp light, so cars and props drop coloured
+//              shadows inside the pools (the ambient tint shows through); its edge is a clean toon edge
+//   gloss    : paint, glass, chrome get a crisp highlight and a painted sky band instead of the blurry
+//              environment map
+//   palette  : too-dark base colours are lifted to a floor (night reads as colour, not as black);
+//              vertex colours = piece colour (rgb) + baked AO (alpha), AO kept only as much as wanted
+//   contact  : vertical faces darken towards the road level (one fake contact shadow for everything)
 //   rim      : a soft rim on silhouettes in the theme colour (not on floors or roofs)
 //
-// All the knobs are shared uniforms (`look`), set per frame by main.js / World.js and by the tuning
-// panel (debug/LookPanel.js).
+// The uniforms are shared by every material; render/look.js fills them from the knobs every frame.
 import * as THREE from 'three';
+import { CLOUD_GLSL, cloudUniforms } from './cloudField.js';
 
 export const LAMP_N = 24; // lamps per row covered by the uniform array (24 x 32 m = 768 m)
 
+// (defaults are placeholders: render/look.js applyLook() sets them all before the first frame)
 export const lookUniforms = {
   uStToon: { value: new THREE.Vector4(0.85, 0.3, 0.12, 0.15) }, // amount, wrap, band softness, banding of near lights (x amount)
-  uStContact: { value: new THREE.Vector4(0.45, 0.7, 0, 0) }, // fake contact shadow at the ground: strength, height (m)
+  uStShade: { value: new THREE.Vector4(0.45, 0.7, 0.8, 0) }, // contact shadow strength, its height (m), shadow edge crispness (0 soft filter .. 1 toon edge)
   uStAmb: { value: new THREE.Vector4(0.5, 0.5, 0.6, 0.6) }, // ambient multiplier (rgb, tinted), env reflections
   uStRim: { value: new THREE.Color(0, 0, 0) }, // rim colour x strength
   uStLampCol: { value: new THREE.Color(1, 0.8, 0.6) },
@@ -31,92 +40,30 @@ export const lookUniforms = {
   uStLampShape: { value: new THREE.Vector4(9.6, 7.8, 18, 3) }, // x across, height, range (m), diffuse gain
   uStLampLook: { value: new THREE.Vector4(0.35, 0.6, 0.85, 0.4) }, // band step, spec gain, shadow strength, cone (0 wide .. 0.6 narrow)
   uStLampOn: { value: Array.from({ length: LAMP_N }, () => new THREE.Vector2()) }, // per lamp: row 0, row 1
-  uStAlbedo: { value: new THREE.Vector4(0.03, 1.15, 1, 0) }, // floor (linear luminance), saturation, amount, baked-AO kept
+  uStAlbedo: { value: new THREE.Vector4(0.03, 1.15, 1, 0) }, // floor (linear luminance), saturation, amount, baked AO kept
   uStPaint: { value: new THREE.Vector4(0.8, 3, 0.7, 1.5) }, // glossy: toon highlight amount, its gain, sky-band reflection amount, horizon line brightness
-  uStShadow: { value: new THREE.Vector4(0.8, 0, 0, 0) }, // shadow edge crispness (0 soft filter .. 1 toon edge)
 };
 
-// knobs in plain numbers (LookPanel edits these; applyLook() pushes them into the uniforms)
-export const look = {
-  toon: 0.75, // 0 smooth .. 1 hard bands
-  toonWrap: 0.3,
-  toonSoft: 0.2, // wide enough for in-between shades
-  // near lights (lamps, station lights, headlights, tunnel) light smoothly: their direction changes
-  // across a flat panel, so tone steps would cut it diagonally (the dark wedge on the car door).
-  // Only the moon / sun draws the 3-tone shapes.
-  toonLocal: 0.15,
-  // fake contact shadow: vertical faces darken towards the road level, the same for every object, so a
-  // row of parapet blocks reads as one wall standing on the ground (replaces the per-block baked AO)
-  contact: 0.45,
-  contactHeight: 0.7,
-  ambient: 0.5, // night ambient (sky + environment), 1 = as before
-  ambientDay: 1.0, // the same at dawn
-  ambientTint: new THREE.Color(0.92, 0.95, 1.15), // shadows lean blue / violet
-  env: 0.6, // environment reflections
-  moon: 1.2, // moonlight (the shadow-casting key light) at night
-  moonColor: new THREE.Color(0.55, 0.6, 1.0), // lavender
-  rim: 0.35,
-  lampGain: 3,
-  lampRange: 18,
-  lampCone: 0.4, // 0 = wide wash, 0.6 = narrow pools
-  lampBand: 0.35, // pool band step (0 = smooth pool)
-  lampSpec: 1.5, // highlights of the lamps on glossy things (cars sweep under them)
-  lampShadow: 0.85, // how much the shadows block the lamp light
-  shadow: 0.75, // shadow strength (1 = no light at all in the shadow)
-  shadowCrisp: 0.8, // shadow edge: 0 = soft filter, 1 = clean toon edge
-  // palette: base colours darker than the floor are lifted to it (hue kept), then a little more
-  // saturated, so the night reads as colour, not as black. Metals are left alone; the road opts out
-  // (material.defines.ST_NO_LIFT: its wet asphalt does its own darkening).
-  albedoFloor: 0.05, // linear luminance (0.05 ~ sRGB #3e3e3e)
-  albedoSat: 1.15,
-  albedoLift: 1,
-  // Blender bakes AO into the vertex colours; on big low-poly triangles it smears into dark wedges
-  // (car doors, every parapet block shaded on its own). Keep only this much of it (hue is kept).
-  bakedAO: 0, // off: in this toon look form comes from the 3 tones, shadows and outlines
-  // glossy surfaces (car paint, glass, chrome): crisp toon highlight + painted sky reflection
-  paintSpec: 0.8,
-  paintSpecGain: 3,
-  paintSky: 0.7,
-  paintHorizon: 1.5,
-  // glow balance
-  neon: 0.7, // parapet neon (and its reflection on the road)
-  bloom: 0.75, // bloom strength
-  bloomRadius: 0.4, // bloom radius (pink theme; warm adds 0.05)
-  bloomThreshold: 1.0,
-};
-
-export function applyLook(sunUp = 0) {
-  const u = lookUniforms;
-  u.uStToon.value.set(look.toon, look.toonWrap, look.toonSoft, look.toonLocal);
-  u.uStContact.value.set(look.contact, look.contactHeight, 0, 0);
-  const a = THREE.MathUtils.lerp(look.ambient, look.ambientDay, sunUp);
-  const t = look.ambientTint;
-  const tl = 0.2126 * t.r + 0.7152 * t.g + 0.0722 * t.b;
-  const tint = THREE.MathUtils.lerp(1, 0, sunUp); // daylight ambient stays neutral
-  u.uStAmb.value.set(a * (1 + (t.r / tl - 1) * tint), a * (1 + (t.g / tl - 1) * tint), a * (1 + (t.b / tl - 1) * tint), THREE.MathUtils.lerp(look.env, 1, sunUp));
-  u.uStLampShape.value.z = look.lampRange;
-  u.uStLampShape.value.w = look.lampGain;
-  u.uStLampLook.value.set(look.lampBand, look.lampSpec, look.lampShadow, look.lampCone);
-  u.uStAlbedo.value.set(look.albedoFloor, look.albedoSat, look.albedoLift, look.bakedAO);
-  u.uStPaint.value.set(look.paintSpec, look.paintSpecGain, look.paintSky, look.paintHorizon);
-  u.uStShadow.value.x = look.shadowCrisp;
-}
-
-// ---------- GLSL ----------
-const PARS = /* glsl */ `
-uniform vec4 uStContact;
-uniform vec4 uStToon, uStAmb, uStLampP, uStLampShape, uStLampLook, uStAlbedo, uStPaint, uStShadow;
-uniform vec3 uStRim, uStLampCol;
-uniform vec2 uStLampOn[ ${LAMP_N} ];
-float gShadow = 1.0;          // key light shadow (captured in the light loop)
-float gToon = 1.0;            // tone banding for the light being shaded (near lights: little)
-vec3 gShadowDir = vec3( 0.0 ); // key light direction (view space)
-
-// soft round(x * n) / n: plateaus with soft steps between them
+// soft round(x * n) / n: plateaus with soft steps between them (also used by the painted clouds)
+export const SOFT_STEPS_GLSL = /* glsl */ `
 float softSteps( float x, float n, float soft ) {
   float y = x * n;
   return ( floor( y ) + smoothstep( 0.5 - soft, 0.5 + soft, fract( y ) ) ) / n;
 }
+`;
+
+// ---------- GLSL ----------
+const PARS = /* glsl */ `
+uniform vec4 uStToon, uStShade, uStAmb, uStLampP, uStLampShape, uStLampLook, uStAlbedo, uStPaint;
+uniform vec3 uStRim, uStLampCol;
+uniform vec2 uStLampOn[ ${LAMP_N} ];
+${CLOUD_GLSL}
+${SOFT_STEPS_GLSL}
+float gShadow = 1.0;          // key light shadow (captured in the light loop)
+float gToon = 1.0;            // tone banding for the light being shaded (near lights: little)
+float gCloud = 1.0;           // cloud shadow on the light being shaded (key light only)
+vec3 gShadowDir = vec3( 0.0 ); // key light direction (view space)
+
 float toonRamp( float ndl ) {
   float w = saturate( ( ndl + uStToon.y ) / ( 1.0 + uStToon.y ) );
   return mix( w, softSteps( w, 2.0, uStToon.z ), gToon );
@@ -125,15 +72,16 @@ float toonRamp( float ndl ) {
 // glossy materials (paint, glass, chrome) get a crisp highlight instead of a soft physical one
 float glossOf( float roughness ) { return 1.0 - smoothstep( 0.3, 0.6, roughness ); }
 float shinOf( float roughness ) { return exp2( 12.0 * ( 1.0 - roughness ) + 1.0 ); }
-// 0..1 highlight lobe (Blinn), physical or crisp
+// 0..1 highlight lobe (Blinn) for the lamps: physical or crisp
 float specLobe( float nh, float shin, float crisp ) {
   float sp = pow( nh, shin );
   return mix( sp * ( shin + 8.0 ) * 0.04, smoothstep( 0.42, 0.58, sp ) * uStPaint.y, crisp );
 }
 
 void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+  vec3 lc = directLight.color * gCloud;
   float ndl = dot( geometryNormal, directLight.direction );
-  reflectedLight.directDiffuse += toonRamp( ndl ) * directLight.color * BRDF_Lambert( material.diffuseContribution );
+  reflectedLight.directDiffuse += toonRamp( ndl ) * lc * BRDF_Lambert( material.diffuseContribution );
   vec3 phys = BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material ) * material.multiScatteringCompensation;
   float crisp = glossOf( material.roughness ) * uStPaint.x;
   if ( crisp > 0.0 ) {
@@ -141,7 +89,7 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
     vec3 toon = smoothstep( 0.42, 0.58, pow( nh, shinOf( material.roughness ) ) ) * uStPaint.y * material.specularColorBlended;
     phys = mix( phys, toon, crisp );
   }
-  reflectedLight.directSpecular += saturate( ndl ) * directLight.color * phys;
+  reflectedLight.directSpecular += saturate( ndl ) * lc * phys;
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Toon
@@ -217,7 +165,7 @@ const AFTER_LIGHTS = /* glsl */ `
   // unbroken along a row of blocks); floors and roofs are left alone, and nothing below the road
   {
     float yw = vCloudW.y;
-    float cs = uStContact.x * ( 1.0 - smoothstep( 0.0, uStContact.y, yw ) ) * smoothstep( - 0.6, - 0.05, yw ) * ( 1.0 - smoothstep( 0.5, 0.85, abs( nW.y ) ) );
+    float cs = uStShade.x * ( 1.0 - smoothstep( 0.0, uStShade.y, yw ) ) * smoothstep( - 0.6, - 0.05, yw ) * ( 1.0 - smoothstep( 0.5, 0.85, abs( nW.y ) ) );
     vec3 cTint = mix( vec3( 1.0 ), uStAmb.rgb / max( max( uStAmb.r, uStAmb.g ), uStAmb.b ), 0.6 ); // leans to the shadow tint
     vec3 occ = mix( vec3( 1.0 ), cTint * ( 1.0 - cs ), step( 0.0001, cs ) );
     reflectedLight.directDiffuse *= occ;
@@ -247,40 +195,43 @@ const ALBEDO_LIFT = /* glsl */ `
 #include <lights_physical_fragment>
 `;
 
-// vertex colours = colour x baked AO: split the brightness (AO) from the hue and keep only part of the AO.
+// Vertex colours from the Blender models (tools/blender/rr_common.py: bake_ao, tint_vertex_colour):
+// rgb = the piece colour, alpha = baked AO. Keep the colour, and only as much AO as wanted (on big
+// low-poly triangles AO smears into dark wedges). Alpha is never opacity here.
 // (The road appends its own code after the stock include, so the include stays in the #else branch.)
 const VERTEX_COLOUR = /* glsl */ `
-#if defined( USE_COLOR ) && ! defined( USE_COLOR_ALPHA )
-{
-  vec3 vc = vec3( vColor.rgb );
-  float vm = max( max( vc.r, vc.g ), vc.b );
-  vec3 hue = vm > 1e-3 ? vc / vm : vec3( 1.0 );
-  diffuseColor.rgb *= hue * mix( 1.0, vm, uStAlbedo.w );
-}
+#if defined( USE_COLOR_ALPHA )
+  diffuseColor.rgb *= vColor.rgb * mix( 1.0, vColor.a, uStAlbedo.w );
 #else
 #include <color_fragment>
 #endif
 `;
 
+// Key light (the only directional light): its shadow gets a clean toon edge and is remembered for the
+// lamps; cloud shadows dim it; it draws the full tones while point / spot lights shade almost smoothly.
 const SHADOW_LINE =
   'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;';
 const SHADOW_CAPTURE =
   '{ float shd = ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;' +
   ' float shI = max( directionalLightShadow.shadowIntensity, 1e-3 ); float pcf = 1.0 - ( 1.0 - shd ) / shI;' +
-  ' shd = mix( 1.0, mix( pcf, smoothstep( 0.3, 0.7, pcf ), uStShadow.x ), shI );' + // toon edge: hides the filter's dither
+  ' shd = mix( 1.0, mix( pcf, smoothstep( 0.3, 0.7, pcf ), uStShade.z ), shI );' + // toon edge: hides the filter's dither
   ' directLight.color *= shd; gShadow = min( gShadow, shd ); gShadowDir = directLight.direction; }';
+const KEY_LIGHT_BEGIN =
+  'gToon = uStToon.x;\n' +
+  'gCloud = uCloudShadow > 0.001 ? 1.0 - uCloudShadow * cloudShadowAt( vCloudW ) : 1.0;\n' +
+  '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )';
 const LIGHTS_BEGIN = THREE.ShaderChunk.lights_fragment_begin
   .replace(SHADOW_LINE, SHADOW_CAPTURE)
-  // near lights (point, spot) shade smoothly, the moon / sun (directional) in tones
   .replace('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', 'gToon = uStToon.x * uStToon.w;\n#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )')
-  .replace('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )', 'gToon = uStToon.x;\n#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
-if (!LIGHTS_BEGIN.includes('gToon = uStToon.x;')) console.warn('stylize: light loop anchors not found (three.js changed)');
-if (LIGHTS_BEGIN === THREE.ShaderChunk.lights_fragment_begin) console.warn('stylize: shadow capture not patched (three.js changed); lamps cast no shadows');
+  .replace('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )', KEY_LIGHT_BEGIN);
+if (!LIGHTS_BEGIN.includes('gCloud = ')) console.warn('stylize: light loop anchors not found (three.js changed)');
+if (!LIGHTS_BEGIN.includes('gShadowDir = ')) console.warn('stylize: shadow capture not patched (three.js changed); lamps cast no shadows');
 
-// Patch a lit physical shader (called from patchBend). Needs vCloudW (unbent world position).
+// Patch a lit physical shader (called from patchBend, which provides vCloudW = unbent world position
+// and the sky uniforms).
 export function patchStylize(shader) {
   if (!shader.fragmentShader.includes('#include <lights_physical_pars_fragment>')) return;
-  Object.assign(shader.uniforms, lookUniforms);
+  Object.assign(shader.uniforms, lookUniforms, cloudUniforms);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + PARS)
     .replace('#include <color_fragment>', VERTEX_COLOUR)

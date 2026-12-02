@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 
 import trackData from './data/trackmap.json';
 import cutsData from './data/cuts.json';
@@ -29,15 +30,18 @@ import { Player } from './player/Player.js';
 import { BeatFX } from './fx/BeatFX.js';
 import { Debug } from './debug/Debug.js';
 import { LookPanel } from './debug/LookPanel.js';
-import { theme, setTheme, toggleTheme, updateTheme, onTheme, themed, ch } from './theme.js';
-import { look, lookUniforms, applyLook } from './render/stylize.js';
+import { theme, setTheme, toggleTheme, updateTheme } from './theme.js';
+import { lookUniforms } from './render/stylize.js';
+import { look, applyLook } from './render/look.js';
 
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const _moonCol = new THREE.Color();
+const _skyKey = new THREE.Color();
 
 // ---------- renderer ----------
 const app = document.getElementById('app');
-const renderer = new THREE.WebGLRenderer({ antialias: !isMobile, powerPreference: 'high-performance' });
+// no canvas MSAA: the frame reaches the canvas as one full-screen quad; antialiasing is the FXAA pass
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -49,15 +53,20 @@ const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 10
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
+// bloom: soft glow round the light sources (halation)
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.75, 0.3, 1.0);
 composer.addPass(bloom);
-// painted look: ink outlines, soft toon tones, themed split toning, vignette, grain (+ hit penalty)
+// painted look: ink outlines, themed split toning, vignette (+ hit penalty)
 const grade = createGradePass({ composer, camera });
 grade.uniforms.uFilm.value = new URLSearchParams(location.search).get('look') === 'off' ? 0 : 1;
-new LookPanel(grade); // L (or ?tune): sliders for the look, saved in localStorage
-// bloom: soft, wide glow round the lamps (halation); knobs in render/stylize.js `look` (tuning panel)
 composer.addPass(grade);
+// every knob of the look: render/look.js; L (or ?tune): sliders, saved in localStorage
+new LookPanel();
 composer.addPass(new OutputPass());
+// antialiasing, last (on the final sRGB image), on every device. Not MSAA on the composer targets: the
+// ink outlines need the scene depth as a texture, and resolving a multisampled depth into it fails on
+// some drivers (the whole frame came out NaN, i.e. black).
+composer.addPass(new FXAAPass());
 
 // ---------- game objects ----------
 // The game plays the short edit: it leaves whole bars out (src/data/cuts.json). The full track is kept
@@ -127,7 +136,6 @@ function updatePenalty(dt, hits) {
   conductor.setMuffle(p * 0.95);
   grade.uniforms.uSat.value = 1 - 0.85 * p;
   grade.uniforms.uDim.value = 1 - 0.3 * p;
-  grade.uniforms.uTime.value = performance.now() / 1000;
 }
 const cinema = new Cinema(map);
 
@@ -170,17 +178,14 @@ function frame(now) {
   // shadow light = the sky's light from above; off inside the tunnel
   const inTunnel = world.biomes.at(D).tunnel ? 1 : 0;
   const sunUp = world.atmo.sunUp ?? 0;
-  // stylised light (render/stylize.js): ambient / toon / lamp knobs, rim in the theme colour
-  applyLook(sunUp);
-  bloom.strength = look.bloom;
-  bloom.radius = look.bloomRadius + themed(0, 0.05);
-  bloom.threshold = look.bloomThreshold;
-  lookUniforms.uStRim.value.copy(ch.accentLight).multiplyScalar(look.rim * (1 - 0.7 * sunUp));
-  // the shadow light is the moon at night (lavender, strong enough to model shapes and drop readable
-  // shadows), the sky / sun at dawn as before
-  const skyKey = world.keyLight.color.clone().lerp(world.hemi.color, 1 - sunUp);
+  // the stylised look (render/look.js): light, lamps, palette, sky, bloom, post
+  applyLook(sunUp, { bloom, grade });
+  // the key light (the only directional light, render/Shadows.js) is the moon at night (lavender,
+  // strong enough to model shapes and drop readable shadows), the sky / sun at dawn; the sky's own key
+  // (world.keyLight, from the sky keys) is folded into it
+  const skyKey = _skyKey.copy(world.keyLight.color).lerp(world.hemi.color, 1 - sunUp);
   const keyCol = _moonCol.copy(look.moonColor).lerp(skyKey, sunUp);
-  const keyI = THREE.MathUtils.lerp(look.moon * (1 - fxState.buildup), 0.7 + world.hemi.intensity * 0.6 + sunUp * 1.4, sunUp);
+  const keyI = THREE.MathUtils.lerp(look.moon * (1 - fxState.buildup), 0.7 + world.hemi.intensity * 0.6 + sunUp * 1.4, sunUp) + world.keyLight.intensity;
   shadows.update(player.x, keyCol, keyI * (1 - inTunnel), world.atmo.sunDir, sunUp);
   // rain: drizzle all night, a downpour in the break; wet road with puddles; wipers on the car
   const wet = rainLevel(fxState.beat);

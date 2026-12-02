@@ -127,11 +127,7 @@ def finish(v, body, darks, tail, strip):
     """bake AO over the whole vehicle, tint the dark pieces, join them into <T>_Dark"""
     bake_ao([body, *darks.values()], distance=0.6, samples=32)
     for tint, ob in darks.items():
-        c = srgb(TINT[tint])
-        attr = ob.data.color_attributes["AO"]
-        for d in attr.data:
-            ao = d.color
-            d.color = (ao[0] * c[0], ao[1] * c[1], ao[2] * c[2], 1.0)
+        tint_vertex_colour(ob.data, TINT[tint])
     for o in bpy.context.scene.objects:
         o.select_set(False)
     obs = list(darks.values())

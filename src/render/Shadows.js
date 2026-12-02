@@ -1,14 +1,16 @@
-// Real shadow maps around the car. One directional "sky" light from above and slightly ahead casts
-// shadows from the car, traffic and roadside props onto the road. Its shadow camera follows the car,
-// covering only ~70 m ahead, so the map stays sharp. Casters and receivers are both evaluated in the
-// unbent world space, so the world-bend shader doesn't misplace the shadows.
+// The key light: the ONLY directional light in the scene (moon at night, sun at dawn), and the only light
+// that draws the 3-tone shapes and casts real shadows (render/stylize.js). Its shadow camera follows the
+// car, covering only ~70 m ahead, so the map stays sharp: the car, traffic and roadside props drop
+// shadows onto the road. Casters and receivers are both evaluated in the unbent world space, so the
+// world-bend shader doesn't misplace the shadows. Colour and intensity come from main.js (look.moon at
+// night, the sky keys of world/Atmosphere.js at dawn).
 import * as THREE from 'three';
-import { look } from './stylize.js';
+import { look } from './look.js';
 
 export class Shadows {
   constructor(renderer, scene, quality = 'high') {
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap; // (PCFSoft is gone from three.js; the toon edge does the rest)
     this.light = new THREE.DirectionalLight(0xbfc8ff, 0.9);
     this.light.castShadow = true;
     const size = quality === 'low' ? 1024 : 2048;

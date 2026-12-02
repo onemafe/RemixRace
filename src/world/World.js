@@ -5,14 +5,10 @@ import * as THREE from 'three';
 import { bendUniforms, elev } from '../render/bend.js';
 import { PALETTE } from './palette.js';
 import { themed, ch } from '../theme.js';
-
-// the low concrete parapet along both road edges replaces the old neon strips and the reflector posts
-const PARAPET = true;
 import {
   createMaterials,
   makeLampParts,
   makePalmParts,
-  makeReflectorParts,
   PARK_X,
   makeSearchlightMaterial,
   makeSearchlightBeam,
@@ -21,7 +17,7 @@ import {
   neon,
   setGlow,
   crease,
-  CREASE_HARD,
+  CREASE,
 } from './Factories.js';
 
 import { LANES, LANE_W, ROAD_HALF, laneX, AHEAD, BEHIND, STRIP_LEN, hash, PropRow } from './road.js';
@@ -176,6 +172,8 @@ export class World {
     this.envScene = envScene;
     const pmrem = new THREE.PMREMGenerator(renderer);
     this.scene.environment = pmrem.fromScene(envScene, 0.02).texture;
+    // the one environment level for every lit material (material.envMapIntensity is ignored when the
+    // map comes from scene.environment); render/look.js `env` dims it further on matte things
     this.scene.environmentIntensity = 0.6;
     pmrem.dispose();
 
@@ -215,9 +213,12 @@ export class World {
 
     this.scene.fog = new THREE.Fog(PALETTE.fog, 110, AHEAD - 10);
     this.hemi = new THREE.HemisphereLight(0x6b4cff, 0x0a0614, 0.5);
-    this.keyLight = new THREE.DirectionalLight(0xb9c4ff, 0.35); // moon at night, sun at dawn
+    // the sky's key (moon at night, sun at dawn): colour / strength / direction from the sky keys
+    // (Atmosphere). Not in the scene: main.js folds it into the one key light (render/Shadows.js), so
+    // every lit shader has a single directional light (one set of tones, one shadow)
+    this.keyLight = new THREE.DirectionalLight(0xb9c4ff, 0.35);
     this.keyLight.position.set(-30, 60, -80);
-    this.scene.add(this.hemi, this.keyLight);
+    this.scene.add(this.hemi);
   }
 
   // Far set pieces that ride with the camera (they read as "at the horizon").
@@ -320,19 +321,6 @@ export class World {
   _props() {
     const map = this.map;
 
-    // lane dashes: 4 dividers
-    this.dashes = new PropRow({
-      parts: [new THREE.BoxGeometry(0.16, 0.03, 3.2)],
-      materials: [neon.white],
-      max: 4 * 60,
-      spacing: 9,
-      variants: 4,
-      place: (i, v, o) => {
-        o.position.set(laneX(v) + LANE_W / 2, 0.015, 0);
-        return true;
-      },
-    });
-
     // road edges: a low concrete parapet in 6 m sections with lights set into its road face
     // (public/models/roadside.glb, tools/blender/build_roadside.py; blocking boxes until it loads).
     // Part 0 = concrete, part 1 = its lights (theme accent): a light wave runs forward along them on
@@ -375,39 +363,15 @@ export class World {
     const halo = makeHalo();
     const cone = makeCone();
     this.lampHeads = new PropRow({
-      parts: [lp.head, lp.pool, halo.geo, cone.geo],
-      materials: [neon.lampHead, neon.lampPool, halo.mat, cone.mat],
+      parts: [lp.head, halo.geo, cone.geo],
+      materials: [neon.lampHead, halo.mat, cone.mat],
       max: 40,
       spacing: 32,
       variants: 2,
       place: lampPlace,
-      brightMeshes: [0, 1, 2, 3], // head, pool, halo, cone
+      brightMeshes: [0, 1, 2], // head, halo, cone
       // alternate sides each off-beat: left on even beats, right on odd beats
       bright: (s, i, v, c) => (0.9 + c.hat * (((c.bi + v) & 1) === 0 ? 5.5 : 1.2)) * (1 - (c.buildup || 0)) * this.dawnOff(s, c.beat),
-    });
-
-    // the painted light pools under the lamps are replaced by real (analytic) lamp light on everything
-    this.lampHeads.meshes[1].visible = false;
-
-    // lane markings are painted by the road shader now (they take light, shadows and reflections with
-    // the asphalt); the instanced dashes stay as data only
-    this.dashes.meshes[0].visible = false;
-
-    // roadside reflector posts: dense, close to the road -> sense of speed
-    const rp = makeReflectorParts();
-    this.reflectors = new PropRow({
-      parts: [rp.post, rp.cap],
-      materials: [this.mats.pole, neon.reflector],
-      max: 2 * 50,
-      spacing: 10,
-      variants: 2,
-      place: (i, v, o) => {
-        const side = v === 0 ? 1 : -1;
-        const b = this.biomes.at(i * 10);
-        if (PARAPET || this.inLot(i * 10, side) || !b.reflectors || (b.rail && b.rail[side > 0 ? 'R' : 'L'])) return false;
-        o.position.x = side * (ROAD_HALF + 1.3);
-        return true;
-      },
     });
 
     // palms: two rows per side, jittered
@@ -439,7 +403,7 @@ export class World {
     this.towerMat = loc.towerMat;
     this.locRows = loc.rows;
     this.rockMat = loc.rockMat;
-    this.rows = [this.dashes, this.edges, this.lamps, this.lampHeads, this.reflectors, this.palms, ...Object.values(loc.rows)];
+    this.rows = [this.edges, this.lamps, this.lampHeads, this.palms, ...Object.values(loc.rows)];
     for (const row of this.rows) for (const m of row.meshes) this.scene.add(m);
     void map;
   }
@@ -463,7 +427,7 @@ export class World {
           const mesh = o?.isMesh ? o : o?.children.find((c) => c.isMesh);
           return mesh ? mesh.geometry.clone().applyMatrix4(mesh.matrixWorld) : null;
         };
-        const body = crease(geo('Parapet_Body'), CREASE_HARD); // one tone per face, the same on every block
+        const body = crease(geo('Parapet_Body'), CREASE); // one tone per face, the same on every block
         const light = geo('Parapet_Light');
         if (body) {
           this.edges.meshes[0].geometry = body;
@@ -475,7 +439,7 @@ export class World {
           this.edges.meshes[1].geometry = light;
         }
         // railing on the parapet (cliff edge, bridge): posts + lower tube (metal, AO) and the top rail
-        const rPost = crease(geo('Rail_Post'), CREASE_HARD);
+        const rPost = crease(geo('Rail_Post'), CREASE);
         const rBar = geo('Rail_Bar');
         if (rPost && rBar) {
           rBar.deleteAttribute('color');
@@ -485,7 +449,7 @@ export class World {
           rails.meshes[1].geometry = rBar;
         }
         // street lamp: pole + arm + housing in one (metal, AO), the lens is the glowing head
-        const pole = crease(geo('Lamp_Pole'), CREASE_HARD);
+        const pole = crease(geo('Lamp_Pole'), CREASE);
         const lens = geo('Lamp_Head');
         if (pole && lens) {
           lens.deleteAttribute('color');
@@ -497,7 +461,7 @@ export class World {
           lens.computeBoundingBox();
           lens.boundingBox.getCenter(glowUniforms.uAnchor.value);
           const [hx, hy, hz] = glowUniforms.uAnchor.value.toArray();
-          const cg = this.lampHeads.meshes[3].geometry;
+          const cg = this.lampHeads.meshes[2].geometry; // the rain cone
           cg.translate(hx + 2.0, 0, hz);
           cg.scale(1, (hy - 0.1) / 7.6, 1);
         }

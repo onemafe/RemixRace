@@ -9,9 +9,10 @@ import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeom
 // neighbouring panels (auto-smooth 35-50 deg), so a flat door or parapet face carries normals tilted by
 // up to ~30 deg, and under the 3-tone light (grazing moonlight above all) that tilt breaks into dark
 // wedges, a different tone on every block. Re-split the normals at a lower crease angle: faces meeting
-// at a sharper angle get their own normals (one tone per panel), gentle curves stay smooth.
-export const CREASE_VEHICLE = 16; // flat panels, gentle body curves stay smooth
-export const CREASE_HARD = 15; // concrete, poles, rails, gantries
+// at a sharper angle get their own normals (one tone per panel), gentle curves stay smooth. One angle
+// for everything (vehicles, concrete, poles, rails, gantries). Models whose normals are authored in
+// Blender (node property rr_normals = "authored") skip it, see loadModel.
+export const CREASE = 15;
 export function crease(geometry, degrees) {
   if (!geometry?.attributes?.normal || geometry.attributes.position.count > 60000) return geometry;
   return toCreasedNormals(geometry, THREE.MathUtils.degToRad(degrees));
@@ -60,26 +61,15 @@ export function createMaterials() {
   // edge / lamp colours are set every frame by Atmosphere (per location and theme)
   neon.edge = glowMat(PALETTE.neonPink, 1); // instanced, brightness per segment
   neon.lampHead = glowMat(PALETTE.neonSoft, 1); // instanced, flashes on off-beat hats
-  neon.white = glowMat(PALETTE.white, 0.85);
   neon.tail = glowMat(0xff1a24, 6); // red tail lights: bright enough to bloom, like every light source
-  neon.reflector = glowMat('reflector', 1); // roadside posts
+  neon.reflector = glowMat('reflector', 1); // reflectors on the location props
   neon.sign = glowMat('accent', 3.0);
   neon.window = glowMat('window', 1.2);
-  // light pool under each street lamp (additive), flashes with the lamp head
-  neon.lampPool = glowMat(PALETTE.neonSoft, 0.07, {
-    map: radialTexture(),
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
   return {
     paint: std({ color: 0x8a8aa0, roughness: 0.7 }),
-    asphalt: std({ color: PALETTE.asphalt, roughness: 0.62, metalness: 0.05 }),
     lot: std({ color: 0x101122, roughness: 0.5, metalness: 0.1 }),
-    ground: std({ color: PALETTE.ground, roughness: 0.9 }),
     silhouette: std({ color: PALETTE.silhouette, roughness: 1 }),
     pole: std({ color: 0x1c1b2c, roughness: 0.6, metalness: 0.4 }),
-    building: std({ color: 0x14122a, roughness: 0.8 }),
     body: std({ color: PALETTE.playerBody, roughness: 0.25, metalness: 0.6 }),
     glass: std({ color: 0x0b0d1a, roughness: 0.05, metalness: 0.9 }),
     tyre: std({ color: 0x0a0a0a, roughness: 0.8 }),
@@ -187,7 +177,7 @@ export function loadModel(url, target) {
         // is a group of meshes, so look at the parent too) brings normals computed from its shape:
         // re-creasing would bring back the face-averaged tilt (build_player_car.py, shell_normal)
         const authored = o.userData.rr_normals === 'authored' || o.parent?.userData.rr_normals === 'authored';
-        if (!authored) o.geometry = crease(o.geometry, CREASE_VEHICLE);
+        if (!authored) o.geometry = crease(o.geometry, CREASE);
         o.castShadow = true;
         o.receiveShadow = false; // cars don't shadow themselves (stripes on low-poly bodies); the tones model them
         const fix = (m) => {
@@ -206,11 +196,8 @@ export function loadModel(url, target) {
             g.name = m.name;
             return g;
           }
-          // matte the Blender PBR a little so the car sits with the rest of the (mostly matte) world
-          if (m.isMeshStandardMaterial && m.name.startsWith('Trim_Chrome')) {
-            m.envMapIntensity = 0.9; // chrome trim stays shiny (exhausts, handles, bumper strip)
-            return bendMaterial(m);
-          }
+          // chrome trim keeps its Blender PBR (exhausts, handles, bumper strip): glossy class as it is
+          if (m.isMeshStandardMaterial && m.name.startsWith('Trim_Chrome')) return bendMaterial(m);
           // car paint and glass are the glossy class (render/stylize.js): lacquer that reflects the sky and
           // picks up a crisp highlight under every lamp, so the car shines at least as much as the wet road
           if (m.isMeshStandardMaterial) {
@@ -218,7 +205,6 @@ export function loadModel(url, target) {
             m.roughness = glass ? 0.12 : THREE.MathUtils.clamp(m.roughness, 0.22, 0.4);
             m.metalness = Math.min(m.metalness, glass ? 0.2 : 0.3);
             if ('clearcoat' in m) m.clearcoat = Math.min(m.clearcoat, 0.3);
-            m.envMapIntensity = 1;
           }
           return bendMaterial(m);
         };
@@ -274,8 +260,7 @@ export function loadParts(file) {
         gltf.scene.traverse((o) => {
           if (!o.isMesh) return;
           const m = o.material;
-          if (m.isMeshStandardMaterial) m.envMapIntensity = 0.55;
-          out[o.name] = { geometry: crease(o.geometry.clone().applyMatrix4(o.matrixWorld), CREASE_HARD), material: bendMaterial(m) };
+          out[o.name] = { geometry: crease(o.geometry.clone().applyMatrix4(o.matrixWorld), CREASE), material: bendMaterial(m) };
         });
         resolve(out);
       },
@@ -334,7 +319,7 @@ export function makeTrafficVehicle(prefix, color, { tail = 0.25, strip = 0 } = {
         if (!src) continue;
         let geo = src.geometry.clone().applyMatrix4(src.matrixWorld);
         if (part === 'Tail' || part === 'Strip') geo.deleteAttribute('color');
-        else geo = crease(geo, CREASE_VEHICLE);
+        else geo = crease(geo, CREASE);
         const mesh = new THREE.Mesh(geo, m);
         mesh.castShadow = part === 'Body' || part === 'Dark';
         mesh.receiveShadow = false; // no self-shadowing on cars
@@ -416,7 +401,6 @@ export function makeLampParts() {
     pole,
     arm,
     head: new THREE.BoxGeometry(1.4, 0.16, 0.5).translate(-2.0, 7.9, 0),
-    pool: new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2).translate(-3.0, 0.05, 0),
   };
 }
 
@@ -436,13 +420,6 @@ export function makePalmParts() {
   }
   const crown = mergeGeometries(leaves);
   return { trunk, crown };
-}
-
-export function makeReflectorParts() {
-  return {
-    post: new THREE.BoxGeometry(0.12, 1.0, 0.12).translate(0, 0.5, 0),
-    cap: new THREE.BoxGeometry(0.2, 0.34, 0.05).translate(0, 0.8, 0.08),
-  };
 }
 
 // ---------- sky set pieces (far away, unbent, no fog) ----------

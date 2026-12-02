@@ -14,8 +14,8 @@ import { lookUniforms } from '../render/stylize.js';
 
 export const glowUniforms = {
   uAnchor: { value: new THREE.Vector3(-2.0, 7.8, 0) }, // lamp head centre in the lamp's local space
-  uHalo: { value: new THREE.Vector2(3.2, 0.5) }, // size (m), gain
-  uCone: { value: new THREE.Vector2(0.0, 0.45) }, // rain (0..1, set per frame), gain
+  uHalo: { value: new THREE.Vector2(3.2, 0.5) }, // size (m), gain (render/look.js)
+  uCone: { value: new THREE.Vector2(0.0, 0.45) }, // rain (0..1, set per frame), gain (render/look.js)
 };
 
 const VIEW_FADE = /* glsl */ `

@@ -6,7 +6,7 @@ import { fogUniforms } from '../render/fog.js';
 import { skyFogUniforms } from '../render/bend.js';
 import { neon, setGlow } from './Factories.js';
 import { theme, ch } from '../theme.js';
-import { look } from '../render/stylize.js';
+import { look } from '../render/look.js';
 
 const C = (hex) => new THREE.Color(hex);
 
@@ -183,8 +183,10 @@ export class Atmosphere {
     // lights + stars
     w.hemi.color.copy(tmp.hemiS);
     w.hemi.groundColor.copy(tmp.hemiG);
-    w.hemi.intensity = s.hemiI * 0.6; // the rest comes from the shadow-casting light (render/Shadows.js)
+    w.hemi.intensity = s.hemiI * 0.6; // the rest comes from the key light (render/Shadows.js)
     this.sunUp = sunUp;
+    // the sky's key (colour, strength, direction): not a light of its own, main.js feeds it into the key
+    // light (render/Shadows.js) and the clouds read it
     w.keyLight.color.copy(tmp.key);
     w.keyLight.intensity = s.keyI;
     const keyDir = sel > -0.02 ? this.sunDir : this.moonDir;
@@ -214,8 +216,6 @@ export class Atmosphere {
     setGlow(neon.edge, 2 * look.neon); // the parapet lamps are small: brighter than the old strips
     neon.lampHead.userData.baseColor.copy(this._lamp);
     setGlow(neon.lampHead, 1);
-    neon.lampPool.userData.baseColor.copy(this._lamp);
-    setGlow(neon.lampPool, neon.lampPool.userData.base);
     w.haloMat.userData.tint = this._edge;
     this._lastD = D;
 

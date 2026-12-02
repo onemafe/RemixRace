@@ -139,16 +139,7 @@ class Veh:
         solid = [o for (cat, _), o in obs.items() if cat in ("Body", "Dark")]
         bake_ao(solid, distance=0.7, samples=32)
         for (cat, col), ob in obs.items():
-            c = srgb(col)
-            me = ob.data
-            if "AO" not in me.color_attributes:
-                me.color_attributes.new("AO", "FLOAT_COLOR", "POINT")
-                for dd in me.color_attributes["AO"].data:
-                    dd.color = (1, 1, 1, 1)
-            me.color_attributes.active_color = me.color_attributes["AO"]
-            for dd in me.color_attributes["AO"].data:
-                ao = dd.color
-                dd.color = (ao[0] * c[0], ao[1] * c[1], ao[2] * c[2], 1.0)
+            tint_vertex_colour(ob.data, col)
         out = []
         for cat in ("Body", "Dark", "Glow", "Accent"):
             group = [o for (k, _), o in obs.items() if k == cat]

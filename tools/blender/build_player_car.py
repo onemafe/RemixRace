@@ -87,12 +87,14 @@ class Builder:
         res = bmesh.ops.create_cone(self.bm, cap_ends=True, segments=segs, radius1=r, radius2=r if r2 is None else r2, depth=depth, matrix=mtx)
         self.tag({f for v in res["verts"] for f in v.link_faces}, key)
 
-    def tube(self, key, pts, r, segs=8):
+    def tube(self, key, pts, r, segs=8, ref=None):
+        """ref: a fixed reference axis for the ring frames (a curve that turns vertical, like an arch lip,
+        must not switch axes halfway: the rings would twist)"""
         P = [Vector(p) for p in pts]
         rings = []
         for i, c in enumerate(P):
             d = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized()
-            a = Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))
+            a = Vector(ref) if ref else Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))
             n = d.cross(a).normalized()
             b = d.cross(n).normalized()
             rings.append([tuple(c + r * (math.cos(2 * math.pi * k / segs) * n + math.sin(2 * math.pi * k / segs) * b)) for k in range(segs)])
@@ -162,7 +164,9 @@ def section(y, hw, zb, zt, rt, n=5):
 N_SEC = len(section(0, 1, 0, 1, 0.1))
 QUARTER = N_SEC // 4
 shell = Builder(["body", "lower"])
-shell.loft([section(*s) for s in BODY], lambda a, k: "lower" if k < QUARTER else "body")
+# graphite underside: both bottom corners and the floor between them (faces 0..2*QUARTER-2), the same on
+# both sides (it used to stop after the left corner, so the right sill was pearl)
+shell.loft([section(*s) for s in BODY], lambda a, k: "lower" if k < 2 * QUARTER - 1 else "body")
 body = shell.to_object("Car_Body", smooth_angle=50)
 
 # ---------------------------------------------------------------- cabin (greenhouse)
@@ -277,39 +281,69 @@ for sx in (-1, 1):
     d.cyl("chrome", 0.045, 0.16, (sx * 0.42, -2.25, 0.24), 12, axis="Y")
     d.cyl("lower", 0.032, 0.17, (sx * 0.42, -2.25, 0.24), 10, axis="Y")
 
+# wheels and their wells: everything on the sides keeps clear of the arch (ARCH_R round the arch centre)
+WHEEL_R = 0.35
+WHEELS = {"Wheel_FL": (-0.84, 1.40), "Wheel_FR": (0.84, 1.40), "Wheel_RL": (-0.84, -1.42), "Wheel_RR": (0.84, -1.42)}
+ARCH_R = 0.395  # well cut radius: 4.5 cm round the tyre, and the top (0.75) stays under the front wing line (0.79)
+ARCH_Z = WHEEL_R + 0.005
+ARCH_SEGS = 40  # a round arch, not a polygon
+
+
+def arch_edge_y(y_wheel, z, toward):
+    """y where the arch opening crosses height z, on the side of the wheel given by toward (+1 front, -1 rear)"""
+    dz = z - ARCH_Z
+    return y_wheel + toward * math.sqrt(max(0.0, ARCH_R * ARCH_R - dz * dz))
+
+
+def body_x(y, z):
+    """half width of the shell surface at station y, height z (rounded top / bottom corners included)"""
+    _, hw, zb, zt, rt = lerp(BODY, y)
+    if z > zt - rt:
+        return hw - rt + math.sqrt(max(0.0, rt * rt - (z - (zt - rt)) ** 2))
+    if z < zb + RB:
+        return hw - RB + math.sqrt(max(0.0, RB * RB - (zb + RB - z) ** 2))
+    return hw
+
+
+FRONT_Y, REAR_Y = 1.40, -1.42
 # sides: skirts, door seams, handles, mirrors, a side intake
+SKIRT_Z = (0.24, 0.34)
+skirt_y0 = min(arch_edge_y(REAR_Y, z, 1) for z in SKIRT_Z) + 0.02  # between the arches, not into them
+skirt_y1 = max(arch_edge_y(FRONT_Y, z, -1) for z in SKIRT_Z) - 0.02
+INTAKE_Z, INTAKE_H, INTAKE_L = 0.58, 0.12, 0.28
+intake_y = min(arch_edge_y(REAR_Y, z, 1) for z in (INTAKE_Z - INTAKE_H / 2, INTAKE_Z + INTAKE_H / 2)) + 0.07 + INTAKE_L / 2
 for sx in (-1, 1):
     x = sx * 0.972
-    d.box("lower", (0.04, 2.2, 0.1), (sx * 0.955, 0.0, 0.29), r=0.015)  # skirt
+    d.box("lower", (0.04, skirt_y1 - skirt_y0, 0.1), (sx * 0.955, (skirt_y0 + skirt_y1) / 2, 0.29), r=0.015)  # skirt
     for sy in (0.95, -0.42):
         d.box("lower", (0.006, 0.012, 0.5), (x, sy, 0.56))  # door seams
     d.box("lower", (0.006, 1.37, 0.012), (x, 0.265, 0.31))
     d.box("chrome", (0.02, 0.16, 0.03), (x + sx * 0.008, -0.25, 0.7), r=0.008)  # handle
-    d.box("lower", (0.012, 0.32, 0.12), (x, -1.08, 0.58), r=0.01)  # intake behind the door
+    # intake ahead of the rear arch (7 cm clear of the opening, so the arch lip never crosses it)
+    d.box("lower", (0.012, INTAKE_L, INTAKE_H), (x, intake_y, INTAKE_Z), r=0.01)
     for k in range(3):
-        d.box("body", (0.016, 0.3, 0.012), (x + sx * 0.004, -1.08, 0.545 + k * 0.035))
+        d.box("body", (0.016, INTAKE_L - 0.02, 0.012), (x + sx * 0.004, intake_y, INTAKE_Z - 0.035 + k * 0.035))
     # mirror on a stalk at the base of the A pillar
     mz = lerp(BODY, 0.85)[3]
     d.box("lower", (0.12, 0.04, 0.03), (sx * 0.92, 0.85, mz + 0.03))
     d.box("body", (0.16, 0.08, 0.1), (sx * 1.0, 0.82, mz + 0.08), r=0.03)
 
-# wheel-arch lips (graphite tubes round the wells)
-WHEEL_R = 0.35
-WHEELS = {"Wheel_FL": (-0.84, 1.40), "Wheel_FR": (0.84, 1.40), "Wheel_RL": (-0.84, -1.42), "Wheel_RR": (0.84, -1.42)}
+# wheel-arch lips: graphite tubes lying on the cut edge, the whole way round from sill to sill. They follow
+# the body (over the rounded wing top too) and never skip points: a skipped point turns the arch top into a
+# straight chord (the old squared front arch).
+LIP_R = 0.022
+LIP_RAD = ARCH_R + 0.012  # tube centre just outside the cut: it covers the cut edge
 for name, (x, y) in WHEELS.items():
     sx = 1 if x > 0 else -1
+    a0 = math.asin((SKIRT_Z[1] - ARCH_Z) / LIP_RAD)  # ends on the skirt top
+    n = 28
     arc = []
-    for k in range(13):
-        a = math.radians(5 + 170 * k / 12)
-        py = y + 0.43 * math.cos(a)
-        pz = WHEEL_R + 0.02 + 0.43 * math.sin(a)
-        _, hw, _, zt, rt = lerp(BODY, py)
-        # hug the body: its half width at this point (narrower near the nose / under the rounded top)
-        bw = hw - (rt - math.sqrt(max(0.0, rt * rt - (pz - (zt - rt)) ** 2)) if pz > zt - rt else 0.0)
-        if pz < zt - 0.03:  # only where there is body round the well
-            arc.append((sx * (bw - 0.005), py, pz))
-    if len(arc) > 1:
-        d.tube("lower", arc, 0.025, segs=6)
+    for k in range(n + 1):
+        a = a0 + (math.pi - 2 * a0) * k / n
+        py = y + LIP_RAD * math.cos(a)
+        pz = ARCH_Z + LIP_RAD * math.sin(a)
+        arc.append((sx * (body_x(py, pz) - 0.006), py, pz))
+    d.tube("lower", arc, LIP_R, segs=8, ref=(1, 0, 0))  # the arch lies across X: X never runs along it
 detail = d.to_object("Car_Detail")
 
 # ---------------------------------------------------------------- wheels: lathe tyres, spoked rims
@@ -334,9 +368,9 @@ for name, (x, y) in WHEELS.items():
 cutters = []
 for name, (x, y) in WHEELS.items():
     c = Builder(["lower"])
-    c.cyl("lower", 0.41, 0.62, (0, 0, 0), 20)
+    c.cyl("lower", ARCH_R, 0.62, (0, 0, 0), ARCH_SEGS)
     ob = c.to_object("Cut_" + name)
-    ob.location = (math.copysign(0.86, x), y, WHEEL_R + 0.02)
+    ob.location = (math.copysign(0.86, x), y, ARCH_Z)
     cutters.append(ob)
     mod = body.modifiers.new("Arch_" + name, "BOOLEAN")
     mod.operation = "DIFFERENCE"
@@ -355,12 +389,77 @@ for ob in cutters:
     me = ob.data
     bpy.data.objects.remove(ob, do_unlink=True)
     bpy.data.meshes.remove(me)
+
+# Shell normals from the shape itself, not from the triangles. The shell is a loft of 11 sections, so a
+# door is one 0.8 m quad and the boolean arches fan long slivers out of single vertices. Averaged face
+# normals (Blender's, or the game's crease pass) tilt the vertices of that flat side by +-5 deg (towards
+# the rounded top / bottom corners) but leave the arch-cut vertices straight, and the toon ramp and the
+# painted horizon in the paint turn that small tilt into dark diagonal wedges across the door. Here
+# every shell vertex gets the exact normal of the rounded-rectangle section at its station (plus the
+# body's taper along the car), so a flat panel is flat whatever the triangulation. The game keeps these
+# normals (custom property rr_normals = "authored", see loadModel in Factories.js).
+def shell_normal(p, h=0.03):
+    x, y, z = p
+    sx = 1.0 if x >= 0 else -1.0
+    ax = abs(x)
+
+    def frame(yy):
+        _, hw, zb, zt, rt = lerp(BODY, yy)
+        return hw, zb, zt, rt
+
+    hw, zb, zt, rt = frame(y)
+    if z > zt - rt and ax > hw - rt:  # top corner
+        a = math.atan2(z - (zt - rt), ax - (hw - rt))
+        m = Vector((math.cos(a), math.sin(a)))
+        pt = lambda f: Vector((f[0] - f[3], f[2] - f[3])) + f[3] * m
+    elif z < zb + RB and ax > hw - RB:  # bottom corner
+        a = math.atan2(z - (zb + RB), ax - (hw - RB))
+        m = Vector((math.cos(a), math.sin(a)))
+        pt = lambda f: Vector((f[0] - RB, f[1] + RB)) + RB * m
+    else:  # one of the flats: the nearest of side, top, floor
+        side, top, floor = abs(ax - hw), abs(z - zt), abs(z - zb)
+        if side <= min(top, floor):
+            m, pt = Vector((1.0, 0.0)), (lambda f: Vector((f[0], z)))
+        elif top <= floor:
+            m, pt = Vector((0.0, 1.0)), (lambda f: Vector((ax, f[2])))
+        else:
+            m, pt = Vector((0.0, -1.0)), (lambda f: Vector((ax, f[1])))
+    grow = (pt(frame(y + h)) - pt(frame(y - h))).dot(m) / (2 * h)  # outward growth per metre along the car
+    return Vector((sx * m.x, -grow, m.y)).normalized()
+
+
+SMOOTH = math.radians(40)  # caps, the arch walls and the well floor stay flat (their own face normal)
 for p in cut_mesh.polygons:
     p.use_smooth = True
 try:
-    cut_mesh.set_sharp_from_angle(angle=math.radians(50))
+    cut_mesh.set_sharp_from_angle(angle=SMOOTH)  # separates the flat faces' corners from the shell's
 except AttributeError:
     pass
+def well_normal(p, fn):
+    """the round wall of a wheel well: normal towards the wheel axis (smooth, not 40 facets); None elsewhere"""
+    if abs(fn.x) > 0.5:
+        return None
+    for _, (wx, wy) in WHEELS.items():
+        if wx * p.x <= 0:
+            continue
+        dy, dz = wy - p.y, ARCH_Z - p.z
+        r = math.hypot(dy, dz)
+        if abs(r - ARCH_R) < 0.01:
+            return Vector((0.0, dy / r, dz / r))
+    return None
+
+
+loop_n = [None] * len(cut_mesh.loops)
+for poly in cut_mesh.polygons:
+    for li in poly.loop_indices:
+        co = cut_mesh.vertices[cut_mesh.loops[li].vertex_index].co
+        n = shell_normal(co)
+        if n.dot(poly.normal) > math.cos(SMOOTH):
+            loop_n[li] = n
+        else:
+            loop_n[li] = well_normal(co, poly.normal) or poly.normal.copy()
+cut_mesh.normals_split_custom_set([tuple(n) for n in loop_n])
+body["rr_normals"] = "authored"
 
 
 # ---------------------------------------------------------------- wipers (animated in game)

@@ -116,7 +116,8 @@ def export(coll, path):
         o.select_set(True)
     bpy.context.view_layer.objects.active = coll.objects[0]
     try:
-        bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_apply=True, export_yup=True, export_vertex_color="ACTIVE")
+        # export_extras: object custom properties reach the game as userData (e.g. rr_normals)
+        bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_apply=True, export_yup=True, export_vertex_color="ACTIVE", export_extras=True)
     except TypeError:
         bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_apply=True, export_yup=True)
     tris = sum(len(p.vertices) - 2 for o in coll.objects for p in o.data.polygons)

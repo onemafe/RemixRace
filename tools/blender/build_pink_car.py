@@ -89,12 +89,14 @@ class Builder:
         res = bmesh.ops.create_cone(self.bm, cap_ends=True, segments=segs, radius1=r, radius2=r if r2 is None else r2, depth=depth, matrix=mtx)
         self.tag({f for v in res["verts"] for f in v.link_faces}, key)
 
-    def tube(self, key, pts, r, segs=8):
+    def tube(self, key, pts, r, segs=8, ref=None):
+        """ref: a fixed reference axis for the ring frames (an arch lip turns vertical: switching axes
+        halfway would twist the rings)"""
         P = [Vector(p) for p in pts]
         rings = []
         for i, c in enumerate(P):
             d = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized()
-            a = Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))
+            a = Vector(ref) if ref else Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))
             n = d.cross(a).normalized()
             b = d.cross(n).normalized()
             rings.append([tuple(c + r * (math.cos(2 * math.pi * k / segs) * n + math.sin(2 * math.pi * k / segs) * b)) for k in range(segs)])
@@ -166,7 +168,8 @@ def section(y, hw, zb, zt, rt, n=5):
 N_SEC = len(section(0, 1, 0, 1, 0.1))
 QUARTER = N_SEC // 4
 shell = Builder(["body", "lower"])
-shell.loft([section(*s) for s in BODY], lambda a, k: "lower" if k < QUARTER else "body")
+# graphite underside: both bottom corners and the floor between them, the same on both sides
+shell.loft([section(*s) for s in BODY], lambda a, k: "lower" if k < 2 * QUARTER - 1 else "body")
 body = shell.to_object("Pink_Body", smooth_angle=50)
 
 # ---------------------------------------------------------------- cabin: low glasshouse, fastback hatch
@@ -239,10 +242,38 @@ for k in range(4):
 for sx in (-1, 1):
     d.cyl("chrome", 0.035, 0.12, (sx * 0.4, -2.28, 0.25), 10, axis="Y")
 
+# wheels and their wells: the sides keep clear of the arch openings
+WHEEL_R = 0.33
+WHEELS = {"Wheel_FL": (-0.84, 1.40), "Wheel_FR": (0.84, 1.40), "Wheel_RL": (-0.84, -1.40), "Wheel_RR": (0.84, -1.40)}
+ARCH_R = 0.385  # well cut radius (5.5 cm round the tyre; the top, 0.725, stays under the wing line)
+ARCH_Z = WHEEL_R + 0.01
+ARCH_SEGS = 40  # a round arch, not a polygon
+
+
+def arch_edge_y(y_wheel, z, toward):
+    """y where the arch opening crosses height z, on the side of the wheel given by toward (+1 front, -1 rear)"""
+    dz = z - ARCH_Z
+    return y_wheel + toward * math.sqrt(max(0.0, ARCH_R * ARCH_R - dz * dz))
+
+
+def body_x(y, z):
+    """half width of the shell surface at station y, height z (rounded top / bottom corners included)"""
+    _, hw, zb, zt, rt = lerp(BODY, y)
+    if z > zt - rt:
+        return hw - rt + math.sqrt(max(0.0, rt * rt - (z - (zt - rt)) ** 2))
+    if z < zb + RB:
+        return hw - RB + math.sqrt(max(0.0, RB * RB - (zb + RB - z) ** 2))
+    return hw
+
+
+SILL_Z = (0.23, 0.35)
+sill_y0 = min(arch_edge_y(-1.40, z, 1) for z in SILL_Z) + 0.02  # between the arches, not into them
+sill_y1 = max(arch_edge_y(1.40, z, -1) for z in SILL_Z) - 0.02
+
 # sides: sills, door seams, handles, mirrors
 for sx in (-1, 1):
     x = sx * 0.957
-    d.box("lower", (0.05, 2.3, 0.12), (sx * 0.945, 0.0, 0.29), r=0.02)
+    d.box("lower", (0.05, sill_y1 - sill_y0, 0.12), (sx * 0.945, (sill_y0 + sill_y1) / 2, 0.29), r=0.02)
     for sy in (0.95, -0.55):
         d.box("lower", (0.006, 0.012, 0.48), (x, sy, 0.55))
     d.box("lower", (0.006, 1.5, 0.012), (x, 0.2, 0.3))
@@ -251,45 +282,114 @@ for sx in (-1, 1):
     d.box("lower", (0.11, 0.04, 0.03), (sx * 0.9, 0.85, mz + 0.03))
     d.box("body", (0.16, 0.08, 0.1), (sx * 0.98, 0.82, mz + 0.08), r=0.03)
 
-# wheel-arch lips hugging the body
-WHEEL_R = 0.33
-WHEELS = {"Wheel_FL": (-0.84, 1.40), "Wheel_FR": (0.84, 1.40), "Wheel_RL": (-0.84, -1.40), "Wheel_RR": (0.84, -1.40)}
+# wheel-arch lips: graphite tubes lying on the cut edge, the whole way round from sill to sill, following
+# the body (over the rounded wing top too). Never skip points: that turns the arch top into a straight chord.
+LIP_R = 0.022
+LIP_RAD = ARCH_R + 0.012  # tube centre just outside the cut: it covers the cut edge
 for name, (x, y) in WHEELS.items():
     sx = 1 if x > 0 else -1
+    a0 = math.asin((SILL_Z[1] - ARCH_Z) / LIP_RAD)  # ends on the sill top
+    n = 28
     arc = []
-    for k in range(13):
-        a = math.radians(5 + 170 * k / 12)
-        py = y + 0.41 * math.cos(a)
-        pz = WHEEL_R + 0.02 + 0.41 * math.sin(a)
-        _, hw, _, zt, rt = lerp(BODY, py)
-        bw = hw - (rt - math.sqrt(max(0.0, rt * rt - (pz - (zt - rt)) ** 2)) if pz > zt - rt else 0.0)
-        if pz < zt - 0.03:
-            arc.append((sx * (bw - 0.005), py, pz))
-    if len(arc) > 1:
-        d.tube("lower", arc, 0.024, segs=6)
+    for k in range(n + 1):
+        a = a0 + (math.pi - 2 * a0) * k / n
+        py = y + LIP_RAD * math.cos(a)
+        pz = ARCH_Z + LIP_RAD * math.sin(a)
+        arc.append((sx * (body_x(py, pz) - 0.006), py, pz))
+    d.tube("lower", arc, LIP_R, segs=8, ref=(1, 0, 0))
 detail = d.to_object("Pink_Detail")
 
 # ---------------------------------------------------------------- pop-up headlights
-# Pod, in its OPEN pose (rotation 0): a rounded box standing on the hinge line, lamps on the front
-# face (+Y), body-colour lid on the back face (-Y). Folding it forward by 90 deg + the bonnet slope
-# lays the lid flush on the bonnet and buries the lamps underneath.
-POD_W, POD_D, POD_H = 0.40, 0.09, 0.22
-HINGE_Y = 1.50
+# How the real ones work: each lamp lives in a bay cut into the bonnet. Shut, the pod sits inside it with
+# its body-colour lid flush with the bonnet (a thin panel gap round it). Opening, a linkage lifts the pod
+# out of the bay and tips it back, so the lid stays on top and the lamp faces forward; the dark bay shows
+# round its foot. The pod is a wedge: lid on top, lamp face leaning back a little, a dark housing under
+# it that stays down in the bay even when open (it fills the hole, the pod never floats).
+#
+# Each pod node sits in the BONNET FRAME, exported shut: origin on the lid's rear edge, local Y forward
+# along the bonnet, local Z its normal (the node's rotation is just the bonnet slope). The game opens it
+# with the motion in the custom property rr_pop: lift (m, along local Z) and angle (rad, front up about
+# local X), the lift leading the turn by `lead` (fraction of the travel). Checked in 2D over the whole
+# travel: nothing below the bonnet leaves the bay.
+POD_W, POD_L = 0.40, 0.22  # lid width, lid length along the bonnet
+POD_D = 0.14  # pod depth under the lid
+LENS_H, LENS_LEAN = 0.12, 0.03  # lamp face: height, how far its foot sits back from the lid's front edge
+FOOT_LEAN = 0.05  # the housing's front slopes back further below the lamp face
+INSET = 0.004  # the shut lid sits this far under the bonnet surface
+GAP = 0.008  # panel gap round the lid
+BAY_D = POD_D + 0.012  # bay depth under the lid
+POP_LIFT, POP_ANGLE, POP_LEAD = 0.05, math.radians(28), 0.3
+HINGE_Y = 1.68  # the bonnet is one flat plane from 1.60 to 2.00: the lid lies flush on it
 POD_X = 0.50
-slope = (lerp(BODY, HINGE_Y)[3] - lerp(BODY, HINGE_Y + POD_H)[3]) / POD_H
-CLOSED = -(math.pi / 2 + math.atan(slope))
-hinge_z = lerp(BODY, HINGE_Y)[3] + 0.006
-pods = []
+y0, y1 = 1.60, 2.00
+z0, z1 = lerp(BODY, y0)[3], lerp(BODY, y1)[3]
+SLOPE = math.atan2(z0 - z1, y1 - y0)  # bonnet falling towards the nose
+t_bon = Vector((0, math.cos(SLOPE), -math.sin(SLOPE)))  # along the bonnet, forward
+n_bon = Vector((0, math.sin(SLOPE), math.cos(SLOPE)))  # its normal
+surf = Vector((0, HINGE_Y, z0 + (z1 - z0) * (HINGE_Y - y0) / (y1 - y0)))
+POD_PROFILE = [(0, 0), (POD_L, 0), (POD_L - LENS_LEAN, -LENS_H), (POD_L - LENS_LEAN - FOOT_LEAN, -POD_D), (0.02, -POD_D), (0, -0.04)]
+
+
+def bonnet_matrix(sx):
+    m = Matrix.Rotation(-SLOPE, 4, "X")
+    m.translation = Vector((sx * POD_X, 0, 0)) + surf - n_bon * INSET
+    return m
+
+
+def pod_mesh(name):
+    """the pod in its own frame (u = local Y, v = local Z): a prism of POD_PROFILE across X"""
+    bm = bmesh.new()
+    hw = POD_W / 2
+    L = [bm.verts.new((-hw, u, v)) for u, v in POD_PROFILE]
+    R = [bm.verts.new((hw, u, v)) for u, v in POD_PROFILE]
+    n = len(POD_PROFILE)
+    bm.faces.new(list(reversed(L)))
+    bm.faces.new(R)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((L[i], L[j], R[j], R[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bmesh.ops.bevel(bm, geom=list(bm.edges), offset=0.008, segments=2, profile=0.5, affect="EDGES", clamp_overlap=True)
+    bm.normal_update()
+    # body colour outside (lid, sides, back), dark where the lamp face and the housing's foot are
+    for f in bm.faces:
+        n = f.normal
+        dark = (n.y > 0.5 and abs(n.x) < 0.5) or n.z < -0.5
+        f.material_index = 1 if dark else 0
+    # the lamp face: two round lamps in a dark bezel, on the slanted front
+    fu, fv = POD_L - LENS_LEAN / 2, -LENS_H / 2
+    fn = Vector((0, LENS_H, -LENS_LEAN)).normalized()  # its outward normal (forward, a little down)
+    rot = fn.to_track_quat("Z", "X").to_matrix().to_4x4()
+    for lx in (-0.095, 0.095):
+        for r, depth, idx, lift in ((0.056, 0.006, 2, 0.002), (0.046, 0.008, 3, 0.005)):  # chrome ring, lens
+            mtx = Matrix.Translation(Vector((lx, fu, fv)) + fn * lift) @ rot
+            res = bmesh.ops.create_cone(bm, cap_ends=True, segments=20, radius1=r, radius2=r, depth=depth, matrix=mtx)
+            for f in {f for v in res["verts"] for f in v.link_faces}:
+                f.material_index = idx
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    for k in ("body", "lower", "chrome", "head"):
+        me.materials.append(M[k])
+    for p in me.polygons:
+        p.use_smooth = True
+    me.set_sharp_from_angle(angle=math.radians(35))
+    return me
+
+
+pods, bays = [], []
 for side, s in (("L", -1), ("R", 1)):
-    p = Builder(["body", "lower", "head"])
-    p.box("body", (POD_W, POD_D, POD_H), (0, POD_D / 2, POD_H / 2), r=0.02)
-    p.box("lower", (POD_W - 0.04, 0.01, POD_H - 0.05), (0, POD_D + 0.003, POD_H / 2), r=0.008)
-    for lx in (-0.09, 0.09):
-        p.cyl("head", 0.065, 0.014, (lx, POD_D + 0.009, POD_H / 2), 14, axis="Y")
-    ob = p.to_object(f"Pink_Popup_{side}")
-    ob.location = (s * POD_X, HINGE_Y, hinge_z)
-    ob.rotation_euler = (CLOSED, 0, 0)
+    ob = bpy.data.objects.new(f"Pink_Popup_{side}", pod_mesh(f"Pink_Popup_{side}"))
+    coll.objects.link(ob)
+    ob.matrix_world = bonnet_matrix(s)
+    ob["rr_pop"] = {"lift": POP_LIFT, "angle": POP_ANGLE, "lead": POP_LEAD}
     pods.append(ob)
+    # the bay: a box in the same frame, a gap larger than the lid, cut into the shell below
+    c = Builder(["lower"])
+    c.box("lower", (POD_W + 2 * GAP, POD_L + 2 * GAP, BAY_D + 0.08), (0, POD_L / 2, (0.08 - BAY_D) / 2))
+    cut = c.to_object("Bay_" + side)
+    cut.matrix_world = bonnet_matrix(s)
+    bays.append(cut)
 
 # ---------------------------------------------------------------- wheels: white turbo-fan rims
 for name, (x, y) in WHEELS.items():
@@ -308,15 +408,16 @@ for name, (x, y) in WHEELS.items():
     ob = w.to_object("Pink_" + name)
     ob.location = (x, y, WHEEL_R)
 
-# ---------------------------------------------------------------- wheel wells: boolean cut-outs
-cutters = []
+# ---------------------------------------------------------------- wheel wells and lamp bays: boolean cut-outs
+cutters = list(bays)
 for name, (x, y) in WHEELS.items():
     c = Builder(["lower"])
-    c.cyl("lower", 0.39, 0.62, (0, 0, 0), 20)
+    c.cyl("lower", ARCH_R, 0.62, (0, 0, 0), ARCH_SEGS)
     ob = c.to_object("Cut_" + name)
-    ob.location = (math.copysign(0.86, x), y, WHEEL_R + 0.02)
+    ob.location = (math.copysign(0.86, x), y, ARCH_Z)
     cutters.append(ob)
-    mod = body.modifiers.new("Arch_" + name, "BOOLEAN")
+for ob in cutters:
+    mod = body.modifiers.new("Cut_" + ob.name, "BOOLEAN")
     mod.operation = "DIFFERENCE"
     mod.object = ob
     mod.solver = "EXACT"
@@ -333,12 +434,71 @@ for ob in cutters:
     me = ob.data
     bpy.data.objects.remove(ob, do_unlink=True)
     bpy.data.meshes.remove(me)
+
+
+# Shell normals from the shape, not the triangles (as on the player car, build_player_car.py): every
+# shell vertex gets the exact normal of the rounded section at its station (plus the taper along the
+# car), so the long low-poly panels shade flat whatever the triangulation. The wells' round walls get
+# radial normals; the bays, the caps and other flat faces keep their own face normal. The game keeps
+# these (rr_normals = "authored", loadModel in Factories.js).
+def shell_normal(p, h=0.03):
+    x, y, z = p
+    sx = 1.0 if x >= 0 else -1.0
+    ax = abs(x)
+
+    def frame(yy):
+        _, hw, zb, zt, rt = lerp(BODY, yy)
+        return hw, zb, zt, rt
+
+    hw, zb, zt, rt = frame(y)
+    if z > zt - rt and ax > hw - rt:  # top corner
+        a = math.atan2(z - (zt - rt), ax - (hw - rt))
+        m = Vector((math.cos(a), math.sin(a)))
+        pt = lambda f: Vector((f[0] - f[3], f[2] - f[3])) + f[3] * m
+    elif z < zb + RB and ax > hw - RB:  # bottom corner
+        a = math.atan2(z - (zb + RB), ax - (hw - RB))
+        m = Vector((math.cos(a), math.sin(a)))
+        pt = lambda f: Vector((f[0] - RB, f[1] + RB)) + RB * m
+    else:  # one of the flats: the nearest of side, top, floor
+        side, top, floor = abs(ax - hw), abs(z - zt), abs(z - zb)
+        if side <= min(top, floor):
+            m, pt = Vector((1.0, 0.0)), (lambda f: Vector((f[0], z)))
+        elif top <= floor:
+            m, pt = Vector((0.0, 1.0)), (lambda f: Vector((ax, f[2])))
+        else:
+            m, pt = Vector((0.0, -1.0)), (lambda f: Vector((ax, f[1])))
+    grow = (pt(frame(y + h)) - pt(frame(y - h))).dot(m) / (2 * h)
+    return Vector((sx * m.x, -grow, m.y)).normalized()
+
+
+def well_normal(p, fn):
+    if abs(fn.x) > 0.5:
+        return None
+    for _, (wx, wy) in WHEELS.items():
+        if wx * p.x <= 0:
+            continue
+        dy, dz = wy - p.y, ARCH_Z - p.z
+        r = math.hypot(dy, dz)
+        if abs(r - ARCH_R) < 0.01:
+            return Vector((0.0, dy / r, dz / r))
+    return None
+
+
+SMOOTH = math.radians(40)
 for p in cut_mesh.polygons:
     p.use_smooth = True
-try:
-    cut_mesh.set_sharp_from_angle(angle=math.radians(50))
-except AttributeError:
-    pass
+cut_mesh.set_sharp_from_angle(angle=SMOOTH)
+loop_n = [None] * len(cut_mesh.loops)
+for poly in cut_mesh.polygons:
+    for li in poly.loop_indices:
+        co = cut_mesh.vertices[cut_mesh.loops[li].vertex_index].co
+        n = shell_normal(co)
+        if n.dot(poly.normal) > math.cos(SMOOTH):  # (the bay floor lies parallel to the bonnet: same normal)
+            loop_n[li] = n
+        else:
+            loop_n[li] = well_normal(co, poly.normal) or poly.normal.copy()
+cut_mesh.normals_split_custom_set([tuple(n) for n in loop_n])
+body["rr_normals"] = "authored"
 
 
 # ---------------------------------------------------------------- wipers (animated in game)
@@ -395,7 +555,7 @@ if PREVIEW:
         bpy.ops.render.render(write_still=True)
 
     look("rear", (2.0, -7.0, 2.2), (0, 0, 0.6), 40)
-    for o in pods:
-        o.rotation_euler = (0, 0, 0)  # lamps up for the front views
+    for o in pods:  # lamps up for the front views (the game's open pose: lift along local Z, turn about X)
+        o.matrix_world = o.matrix_world @ Matrix.Translation((0, 0, POP_LIFT)) @ Matrix.Rotation(POP_ANGLE, 4, "X")
     look("front34", (4.0, 5.5, 2.0), (0, 0, 0.6), 40)
     look("side", (-6.5, 1.0, 1.2), (0, 0, 0.6), 40)

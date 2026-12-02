@@ -183,7 +183,11 @@ export function loadModel(url, target) {
       root.traverse((o) => {
         if (!o.isMesh) return;
         o.frustumCulled = false;
-        o.geometry = crease(o.geometry, CREASE_VEHICLE);
+        // a node exported with rr_normals = "authored" (Blender custom property; a multi-material mesh
+        // is a group of meshes, so look at the parent too) brings normals computed from its shape:
+        // re-creasing would bring back the face-averaged tilt (build_player_car.py, shell_normal)
+        const authored = o.userData.rr_normals === 'authored' || o.parent?.userData.rr_normals === 'authored';
+        if (!authored) o.geometry = crease(o.geometry, CREASE_VEHICLE);
         o.castShadow = true;
         o.receiveShadow = false; // cars don't shadow themselves (stripes on low-poly bodies); the tones model them
         const fix = (m) => {

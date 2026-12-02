@@ -12,7 +12,8 @@ const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 const R = 0.35;
 // The scene, slow enough to read:
 //   222      the orbit shot cuts in, the camera swings round the two cars (ORBIT)
-//   233      she winks: the pop-up facing the camera drops, stays shut a moment, springs back up
+//   233      she winks: the pop-up facing the camera tips down and sinks into its bay (lid flush), stays
+//            shut a moment, then lifts out and tips up again (posePopup: a motor-driven linkage)
 //   ..236.5  a pause, her headlights steady
 //   236.5    two slow flashes of the headlights, a beat apart (on guitar notes)
 //   ..240    another pause, then the shot hands back to the chase camera and she speeds off
@@ -21,21 +22,55 @@ export const ORBIT = [222, 236]; // the camera's swing; after it, a slow drift t
 export const APPEAR = 212; // beat she enters from behind the camera (the break's calm traffic is gone by then)
 // the wink, on the guitar note at 233.0, when the orbit has swung round to a front three-quarter view
 // (earlier the camera sees her side-on)
-const WINK = 232.95; // beat the lamp starts to drop
-const WINK_DOWN = 0.5; // beats to close
-const WINK_HOLD = 0.45; // beats shut
-const WINK_UP = 0.6; // beats to pop back up
+const WINK = 232.95; // beat the lamp starts to sink
+const WINK_DOWN = 1.0; // beats to close (~0.5 s, a real pop-up motor's pace)
+const WINK_HOLD = 0.4; // beats shut
+const WINK_UP = 1.1; // beats to rise again
 const FLASHES = [236.55, 237.56]; // the headlight flashes after the wink (guitar notes)
 
-// how far a pop-up headlight is open (1 = up) during the wink: down, a short hold, back up, settling
-// with a small overshoot
-function winkOpen(beat) {
-  const u0 = WINK + WINK_DOWN + WINK_HOLD;
-  const down = ss(WINK, WINK + WINK_DOWN, beat);
-  const up = ss(u0, u0 + WINK_UP, beat);
-  const after = beat - (u0 + WINK_UP);
-  const bounce = after > 0 ? 0.1 * Math.sin(after * 10) * Math.exp(-after * 4) : 0;
-  return 1 - down + up + bounce;
+// A pop-up motor: it spins up quickly, runs at a steady pace and stops hard on its end stop, so the
+// travel is a trapezoid in speed (ramps of RAMP at each end), not a soft ease.
+const RAMP = 0.18;
+function motor(x) {
+  x = THREE.MathUtils.clamp(x, 0, 1);
+  const v = 1 / (1 - RAMP); // cruise speed
+  if (x < RAMP) return (0.5 * v * x * x) / RAMP;
+  if (x > 1 - RAMP) return 1 - (0.5 * v * (1 - x) ** 2) / RAMP;
+  return 0.5 * v * RAMP + v * (x - RAMP);
+}
+// the wink of one lamp: [travel 0 shut .. 1 up, beats since it last hit an end stop, which stop]
+function winkTravel(beat) {
+  const d1 = WINK + WINK_DOWN;
+  const u0 = d1 + WINK_HOLD;
+  const u1 = u0 + WINK_UP;
+  if (beat < WINK) return [1, 99, 'up'];
+  if (beat < d1) return [1 - motor((beat - WINK) / WINK_DOWN), 0, null];
+  if (beat < u0) return [0, beat - d1, 'shut'];
+  if (beat < u1) return [motor((beat - u0) / WINK_UP), 0, null];
+  return [1, beat - u1, 'up'];
+}
+
+// Pose a pop-up from its travel. The pod node is exported shut in the bonnet frame (local Y along the
+// bonnet, local Z its normal) with the linkage in rr_pop (build_pink_car.py): it lifts out of its bay
+// along local Z and tips back about local X, the lift leading the turn (opening: rises, then tips;
+// closing: tips down, then sinks into the bay). On the end stops the linkage rings a little: the pod
+// rocks on its arm when it arrives up, and bumps on its rubber stop when it lands shut.
+const _popQ = new THREE.Quaternion();
+const _popV = new THREE.Vector3();
+const _xAxis = new THREE.Vector3(1, 0, 0);
+function posePopup(p, travel, since, stop, spb) {
+  const o = p.obj;
+  const rr = o.userData.rr_pop;
+  p.base ??= { pos: o.position.clone(), quat: o.quaternion.clone() };
+  const lift = ss(0, 1 - rr.lead, travel);
+  const turn = ss(rr.lead, 1, travel);
+  const s = since * spb; // seconds since the stop
+  const ring = Math.exp(-s * 9) * Math.sin(s * 38);
+  const rock = stop === 'up' ? 0.035 * ring : 0; // rad on the arm
+  const bump = stop === 'shut' ? 0.004 * Math.max(0, ring) : 0; // m off the stop
+  _popV.set(0, rr.lift * lift + bump, 0).applyQuaternion(p.base.quat);
+  o.position.copy(p.base.pos).add(_popV);
+  o.quaternion.copy(p.base.quat).multiply(_popQ.setFromAxisAngle(_xAxis, rr.angle * turn + rock));
 }
 
 export class PinkCompanion {
@@ -130,8 +165,9 @@ export class PinkCompanion {
     if (pods) {
       const near = this.side > 0 ? 'R' : 'L'; // she's on our right -> camera on her right
       for (const [k, p] of Object.entries(pods)) {
-        const open = k === near ? winkOpen(beat) : 1;
-        p.obj.rotation.x = p.closed * (1 - open);
+        const [travel, since, stop] = k === near ? winkTravel(beat) : [1, 99, 'up'];
+        if (p.obj.userData.rr_pop) posePopup(p, travel, since, stop, this.map.spb);
+        else p.obj.rotation.x = p.closed * (1 - travel); // an old export: a plain hinge
       }
     }
     // headlights blink on the guitar (one glow material per lamp mesh)

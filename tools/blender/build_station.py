@@ -132,9 +132,143 @@ sh.vcyl("Metal", 0.08, 0.8, 2.6, 5.0, 6.0, segs=8)  # vent pipes
 sh.vcyl("Metal", 0.12, 0.08, 2.6, 5.42, 6.0, segs=8)
 shop = sh.build()
 
-# ---------------------------------------------------------------- AO + export
+# ---------------------------------------------------------------- AO for the material-coloured pieces
 for group in (canopy, island, pump, shop):
     bake_ao(group, distance=0.8, samples=32)
+
+# ================================================================ small props (Kit: colour x AO in
+# vertex colours, one white material). Each is modelled round its own origin on the ground and placed
+# by GasStation.js; their lights / faces stay in the game:
+#   Pylon_*  price pylon (the game puts it at X - 4.5, 16, turned -0.7): plinth, post, cabinet whose
+#            front (+z) is the game's price face (2.6 x 2.4 at y 8.2, z 0.215), red crown, lamp arms
+#   Booth_*  phone booth 1.1 x 1.1: red posts and roof, glazing bars, door handle, the phone with its
+#            handset, cord and keypad on the +z wall, a shelf with a directory (glass, the lit header
+#            at y 2.15 and the bulb come from the game)
+#   VendA_*, VendB_*  drinks machines 0.8 x 1.95 x 1.0, front = -x: bezels round the game's glowing
+#            panel (y 0.5..1.8, z +-0.4) and header strip (y 1.88), pickup bay, coin plate, side stripes
+#   Ice_*    ice chest 0.85 x 1.16 x 1.8, front = -x: lid with handles and hasp, frame round the
+#            game's ICE plate (1.5 x 0.6 at y 0.75), hinges, corner bumpers, drain
+#   Tyre_*   one used tyre centred on its origin (axis = y, outer radius 0.55, 0.34 thick), treaded;
+#            the game stacks them
+KMAT = {"Paint": mat("Station_Paint", 0xFFFFFF, rough=0.55, metal=0.1), "Rubber": mat("Station_Rubber", 0xFFFFFF, rough=0.95, metal=0.0)}
+P = "Paint"
+CREAM, RED, DARKG, STEELG, CONC = 0xE8E4DC, 0xC8283C, 0x2A2B33, 0x8E9098, 0x8A857E
+CHROMEG, WOOD, BRASS, RUBBERG = 0xC8CCD2, 0x8A6440, 0xD9A050, 0x26262A
+
+pk = Kit("Pylon", KMAT, coll)
+pk.box(P, CONC, (1.0, 0.5, 1.0), (0, 0.25, 0), r=0.06)
+pk.box(P, STEELG, (0.7, 0.04, 0.7), (0, 0.52, 0), r=0.01)
+for bx in (-0.27, 0.27):
+    for bz in (-0.27, 0.27):
+        pk.cyl(P, DARKG, 0.03, 0.06, (bx, 0.56, bz), segs=6)
+pk.box(P, CREAM, (0.36, 6.4, 0.36), (0, 3.72, 0), r=0.05)
+pk.box(P, RED, (0.4, 0.32, 0.4), (0, 1.05, 0), r=0.05)
+pk.box(P, STEELG, (0.6, 0.3, 0.5), (0, 6.88, 0), r=0.05)  # collar under the cabinet
+pk.box(P, CREAM, (2.84, 2.64, 0.4), (0, 8.2, 0), r=0.06)  # cabinet; the price face lies on its front
+pk.box(P, DARKG, (2.64, 2.44, 0.02), (0, 8.2, 0.2))
+pk.box(P, RED, (2.7, 2.5, 0.02), (0, 8.2, -0.205))  # back panel
+pk.box(P, CREAM, (3.06, 0.06, 0.6), (0, 9.55, 0), r=0.02)  # crown: lip, red band, cap
+pk.box(P, RED, (3.0, 0.36, 0.52), (0, 9.76, 0), r=0.05)
+pk.box(P, CREAM, (2.9, 0.06, 0.44), (0, 9.96, 0), r=0.02)
+for sx in (-1, 1):  # lamp arms aimed up at the face
+    pk.tube(P, STEELG, [(sx * 0.9, 6.86, 0.18), (sx * 0.9, 6.86, 0.55), (sx * 0.9, 6.95, 0.75)], 0.025, segs=6)
+    pk.box(P, DARKG, (0.3, 0.12, 0.16), (sx * 0.9, 7.0, 0.8), rot=(0.6, 0, 0), r=0.03)
+pylon_k = pk.build(ao=True, ao_distance=0.8, samples=24, ground=True)
+
+bk = Kit("Booth", KMAT, coll)
+bk.box(P, CONC, (1.16, 0.08, 1.16), (0, 0.04, 0), r=0.02)
+for sx in (-1, 1):
+    for sz in (-1, 1):
+        bk.box(P, RED, (0.09, 2.2, 0.09), (sx * 0.5, 1.18, sz * 0.5), r=0.025)
+bk.box(P, RED, (1.18, 0.14, 1.18), (0, 2.35, 0), r=0.05)
+bk.ball(P, RED, 0.56, (0, 2.42, 0), scale=(1, 0.2, 1), segs=16, rings=6)
+for y in (2.03, 2.27):  # white plates above / below the lit header
+    bk.box(P, CREAM, (1.08, 0.035, 1.08), (0, y, 0), r=0.01)
+for y in (0.55, 1.75):  # glazing bars
+    for sz in (-1, 1):
+        bk.box(P, RED, (1.0, 0.04, 0.035), (0, y, sz * 0.5))
+    bk.box(P, RED, (0.035, 0.04, 1.0), (0.5, y, 0))
+bk.box(P, RED, (0.035, 0.04, 1.0), (-0.5, 0.55, 0))  # the door (-x, road side): kick rail + handle
+bk.tube(P, CHROMEG, [(-0.52, 0.9, 0.32), (-0.56, 0.95, 0.32), (-0.56, 1.3, 0.32), (-0.52, 1.35, 0.32)], 0.015, segs=6)
+bk.box(P, STEELG, (0.5, 0.75, 0.03), (0, 1.35, 0.47), r=0.01)  # phone back plate on the +z wall
+bk.box(P, DARKG, (0.32, 0.46, 0.14), (0, 1.42, 0.39), r=0.03)
+bk.box(P, DARKG, (0.08, 0.34, 0.08), (-0.11, 1.48, 0.3), r=0.03)  # handset on its hook
+bk.ball(P, DARKG, 0.05, (-0.11, 1.65, 0.29))
+bk.ball(P, DARKG, 0.05, (-0.11, 1.31, 0.29))
+bk.tube(P, DARKG, [(-0.11, 1.3, 0.3), (-0.14, 1.15, 0.28), (-0.08, 1.05, 0.29), (0.0, 1.12, 0.31), (0.05, 1.22, 0.32)], 0.01, segs=5)
+for i in range(4):
+    for j in range(3):
+        bk.box(P, CREAM, (0.04, 0.035, 0.015), (0.03 + j * 0.05, 1.33 + i * 0.05, 0.317))
+bk.box(P, CHROMEG, (0.06, 0.02, 0.02), (0.08, 1.6, 0.317))  # coin slot
+bk.box(P, WOOD, (0.5, 0.04, 0.24), (0, 1.0, 0.37), r=0.01)  # shelf + directory
+bk.box(P, 0xE8C040, (0.24, 0.05, 0.18), (0.05, 1.045, 0.37), r=0.01)
+booth_k = bk.build(ao=True, ao_distance=0.5, samples=24, ground=True)
+
+
+def vend(name, body, stripe):
+    v = Kit(name, KMAT, coll)
+    v.box(P, DARKG, (0.74, 0.05, 0.94), (0, 0.025, 0))
+    v.box(P, body, (0.8, 1.9, 1.0), (0, 1.0, 0), r=0.05)
+    v.box(P, body, (0.84, 0.08, 1.04), (0, 1.99, 0), r=0.03)
+    for y, h in ((1.81, 0.025), (0.475, 0.04)):  # bezel round the glowing panel
+        v.box(P, DARKG, (0.03, h, 0.88), (-0.405, y, 0))
+    for sz in (-1, 1):
+        v.box(P, DARKG, (0.03, 1.36, 0.04), (-0.405, 1.14, sz * 0.43))
+    v.box(P, DARKG, (0.03, 0.02, 0.88), (-0.405, 1.955, 0))  # over the header strip
+    v.box(P, 0x141418, (0.04, 0.22, 0.7), (-0.39, 0.27, 0))  # pickup bay with its flap
+    v.box(P, STEELG, (0.02, 0.15, 0.66), (-0.42, 0.3, 0), rot=(0, 0, -0.15), r=0.005)
+    v.box(P, STEELG, (0.03, 0.2, 0.06), (-0.41, 0.3, 0.44), r=0.01)  # coin plate
+    v.box(P, DARKG, (0.035, 0.05, 0.015), (-0.425, 0.35, 0.44))
+    for sz in (-1, 1):  # side stripes
+        v.box(P, stripe, (0.82, 0.2, 0.02), (0, 1.25, sz * 0.5))
+        v.box(P, stripe, (0.82, 0.05, 0.02), (0, 0.98, sz * 0.5))
+    v.box(P, DARKG, (0.02, 0.5, 0.7), (0.405, 1.4, 0))  # vent panel on the back
+    return v.build(ao=True, ao_distance=0.5, samples=24, ground=True)
+
+
+venda_k = vend("VendA", RED, CREAM)
+vendb_k = vend("VendB", 0xEDE4D3, 0xE39B3B)
+
+ik = Kit("Ice", KMAT, coll)
+ik.box(P, 0x55575F, (0.8, 0.08, 1.74), (0, 0.04, 0))
+ik.box(P, 0xF2F0EC, (0.85, 1.0, 1.8), (0, 0.58, 0), r=0.06)
+ik.box(P, 0xF2F0EC, (0.9, 0.08, 1.86), (0, 1.12, 0), r=0.03)
+ik.box(P, 0x9A9690, (0.86, 0.015, 1.82), (0, 1.075, 0))  # lid seam
+for z in (-0.5, 0.5):
+    ik.tube(P, STEELG, [(-0.44, 1.11, z - 0.12), (-0.5, 1.11, z - 0.12), (-0.5, 1.11, z + 0.12), (-0.44, 1.11, z + 0.12)], 0.016, segs=6)
+    ik.cyl(P, STEELG, 0.03, 0.18, (0.44, 1.08, z), axis="z", segs=8)  # hinges
+ik.box(P, STEELG, (0.03, 0.12, 0.08), (-0.44, 1.02, 0), r=0.01)  # hasp + padlock
+ik.box(P, BRASS, (0.05, 0.1, 0.08), (-0.46, 0.91, 0), r=0.02)
+ik.tube(P, BRASS, [(-0.46, 0.95, -0.025), (-0.46, 1.0, -0.025), (-0.46, 1.0, 0.025), (-0.46, 0.95, 0.025)], 0.008, segs=5)
+for y in (0.43, 1.07):  # frame round the ICE plate
+    ik.box(P, 0xC9C2B8, (0.03, 0.03, 1.6), (-0.435, y, 0))
+for z in (-0.785, 0.785):
+    ik.box(P, 0xC9C2B8, (0.03, 0.67, 0.03), (-0.435, 0.75, z))
+for z in (-0.9, 0.9):  # corner bumpers
+    ik.box(P, RUBBERG, (0.06, 0.95, 0.06), (-0.42, 0.58, z), r=0.02)
+ik.cyl(P, STEELG, 0.025, 0.12, (-0.3, 0.15, 0.93), axis="z", segs=6)  # drain
+ice_k = ik.build(ao=True, ao_distance=0.5, samples=24, ground=True)
+
+tk = Kit("Tyre", KMAT, coll)
+prof = [(0.22, -0.1), (0.25, -0.155), (0.36, -0.17), (0.48, -0.16), (0.535, -0.12), (0.55, -0.05), (0.55, 0.05), (0.535, 0.12), (0.48, 0.16), (0.36, 0.17), (0.25, 0.155), (0.22, 0.1)]
+SEG = 36
+rings = []
+for k in range(SEG + 1):
+    a = 2 * math.pi * k / SEG
+    groove = 0.018 if k % 2 else 0.0  # tread blocks across the running surface
+    ring = []
+    for r, y in prof:
+        rr = r - (groove if r > 0.53 else 0.0)
+        ring.append((rr * math.cos(a), y, rr * math.sin(a)))
+    rings.append(ring)
+tk.p("Rubber", RUBBERG).loft(rings, cap=False)  # matte: no sky glints on the rubber
+bmesh.ops.remove_doubles(tk.bm("Rubber", RUBBERG), verts=tk.bm("Rubber", RUBBERG).verts, dist=1e-5)
+tyre_k = tk.build(ao=False, sharp=50)
+
+# ---------------------------------------------------------------- export
+for o in coll.objects:
+    if o.name.split("_")[0] in ("Pylon", "Booth", "VendA", "VendB", "Ice", "Tyre"):
+        print(f"  {o.name}: {sum(len(p.vertices) - 2 for p in o.data.polygons)} tris")
 tris = export(coll, os.path.join(OUT_DIR, "station.glb"))
 if bpy.app.background:
     blend = os.path.normpath(os.path.join(HERE, "..", "..", "assets", "blender", "station.blend"))
@@ -142,6 +276,26 @@ if bpy.app.background:
     print(f"saved {blend}")
 
 if PREVIEW:
+    # the small props in a row, vertex colours
+    props = {"pylon": (pylon_k, -6.0), "booth": (booth_k, -2.5), "venda": (venda_k, -0.8), "vendb": (vendb_k, 0.4), "ice": (ice_k, 2.2), "tyre": (tyre_k, 4.0)}
+    solid_all = [o for o in coll.objects]
+    shown = []
+    for key, (objs, px) in props.items():
+        for o in objs.values():
+            o.location = G(px, 0.19 if key == "tyre" else 0, 0)
+            o.rotation_euler = (0, 0, math.pi / 2 if key in ("venda", "vendb", "ice") else 0)  # their fronts (-x) to the camera
+            shown.append(o)
+    for o in solid_all:
+        o.hide_render = o not in shown
+    look_k = workbench_preview(1400, 800)
+    look_k(f"{PREVIEW}_props.png", (-1, 3.2, 9), (-0.5, 2.0, 0), 30)
+    look_k(f"{PREVIEW}_props_close.png", (1.5, 1.6, 4.0), (1.2, 0.8, 0), 32)
+    look_k(f"{PREVIEW}_pylon.png", (-4, 8, 9), (-6, 8, 0), 30)
+    for o in shown:
+        o.location = (0, 0, 0)
+        o.rotation_euler = (0, 0, 0)
+    for o in solid_all:
+        o.hide_render = o in shown
     sc = bpy.context.scene
     # lay the pieces out as in the game (station-local, x right, z towards us), PARK_X = 16
     X = 16.0

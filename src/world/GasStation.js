@@ -30,6 +30,7 @@ function loadStationModels(onLoad) {
         const m = o.material;
         if (m.isMeshStandardMaterial) m.envMapIntensity = 0.55;
         const mesh = new THREE.Mesh(o.geometry.clone().applyMatrix4(o.matrixWorld), bendMaterial(m));
+        mesh.name = o.name;
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.frustumCulled = false;
         (groups[name] ??= new THREE.Group()).add(mesh);
@@ -199,14 +200,15 @@ export function makeGasStation(mats, PARK_X, map) {
   open.rotation.y = -Math.PI / 2;
   st.add(open);
 
-  // vending machines + ice chest along the shop front
-  for (const [dz, col] of [[-3.9, 0xff4a5e], [-5.1, 0x4ab8ff]]) {
-    box(std({ color: 0x1c1c26, roughness: 0.5, metalness: 0.3 }), 0.8, 1.95, 1.0, front - 0.45, 0.98, dz);
+  // vending machines + ice chest along the shop front (the panels glow in the theme's colours)
+  const VENDS = [['VendA', -3.9, 'accent'], ['VendB', -5.1, 'window']];
+  for (const [, dz, col] of VENDS) {
+    bbox(std({ color: 0x1c1c26, roughness: 0.5, metalness: 0.3 }), 0.8, 1.95, 1.0, front - 0.45, 0.98, dz);
     box(glowMat(col, 1.4), 0.04, 1.3, 0.8, front - 0.87, 1.15, dz);
-    box(glowMat(0xffffff, 0.9), 0.04, 0.12, 0.8, front - 0.87, 1.88, dz);
+    box(glowMat('second', 0.9), 0.04, 0.12, 0.8, front - 0.87, 1.88, dz);
   }
   const iceTex = signTexture([['ICE', 128, 150, '#6fb8e0']], 512, 256, '#e8eef6');
-  box(std({ color: 0xe8eef6, roughness: 0.4 }), 0.85, 1.15, 1.8, front - 0.5, 0.58, 10.0);
+  bbox(std({ color: 0xe8eef6, roughness: 0.4 }), 0.85, 1.15, 1.8, front - 0.5, 0.58, 10.0);
   const ice = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.6), bendMaterial(new THREE.MeshBasicMaterial({ map: iceTex, color: new THREE.Color(1.3, 1.3, 1.3) })));
   ice.position.set(front - 0.94, 0.75, 10.0);
   ice.rotation.y = -Math.PI / 2;
@@ -214,11 +216,15 @@ export function makeGasStation(mats, PARK_X, map) {
   // tyre stacks at the corner
   const tyre = new THREE.TorusGeometry(0.38, 0.17, 6, 12).rotateX(Math.PI / 2);
   const tyreMat = std({ color: 0x111114, roughness: 0.9 });
+  const TYRES = [];
   for (const [tx, tz, n] of [[front - 0.6, 12.2, 4], [front + 0.3, 12.9, 3], [front - 0.4, 13.3, 2]]) {
     for (let k = 0; k < n; k++) {
       const t = new THREE.Mesh(tyre, tyreMat);
       t.position.set(tx, 0.19 + k * 0.33, tz);
       st.add(t);
+      blk.push(t);
+      // the model's stacks are a little untidy: each tyre nudged and turned
+      TYRES.push([tx + (hash(TYRES.length, 61) - 0.5) * 0.08, 0.17 + k * 0.335, tz + (hash(TYRES.length, 62) - 0.5) * 0.08, hash(TYRES.length, 63) * 6.28]);
     }
   }
 
@@ -230,19 +236,23 @@ export function makeGasStation(mats, PARK_X, map) {
     ['95   63.40', 290, 62, '#ffcf5a', 700],
     ['DT   67.10', 390, 62, '#ffffff', 700],
   ], 512, 460);
-  box(white, 0.4, 7, 0.4, X - 4.5, 3.5, 16);
   const pylonMat = bendMaterial(new THREE.MeshBasicMaterial({ map: pylonTex, color: new THREE.Color(0.5, 0.5, 0.5) }));
-  const pylon = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.4, 0.4), [dark, dark, dark, dark, pylonMat, dark]);
-  pylon.position.set(X - 4.5, 8.2, 16);
+  const pylon = new THREE.Group(); // turned towards the road; the price face is the cabinet's front (+z)
+  pylon.position.set(X - 4.5, 0, 16);
   pylon.rotation.y = -0.7;
   st.add(pylon);
+  bbox(white, 0.4, 7, 0.4, 0, 3.5, 0, pylon);
+  bbox(dark, 2.6, 2.4, 0.4, 0, 8.2, 0, pylon);
+  const pylonFace = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.4), pylonMat);
+  pylonFace.position.set(0, 8.2, 0.215);
+  pylon.add(pylonFace);
   // phone booth by the road: glass box, lit header, a dim bulb inside
   const booth = new THREE.Group();
   const glassM = std({ color: 0x8fa8c8, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.25, depthWrite: false });
-  box(dark, 1.1, 0.15, 1.1, 0, 2.35, 0, booth);
+  bbox(dark, 1.1, 0.15, 1.1, 0, 2.35, 0, booth);
   box(glassM, 1.0, 2.2, 1.0, 0, 1.15, 0, booth);
-  box(glowMat(0x7fe3ff, 1.6), 1.02, 0.22, 1.02, 0, 2.15, 0, booth);
-  box(dark, 0.35, 0.5, 0.2, 0, 1.4, 0.38, booth); // phone
+  box(glowMat('second', 1.6), 1.02, 0.22, 1.02, 0, 2.15, 0, booth); // lit header: the theme's white
+  bbox(dark, 0.35, 0.5, 0.2, 0, 1.4, 0.38, booth); // phone
   box(glowMat(0xffe6b0, 0.8), 0.25, 0.06, 0.25, 0, 2.0, 0, booth);
   booth.position.set(X - 4.8, 0, 10.5);
   st.add(booth);
@@ -368,11 +378,12 @@ export function makeGasStation(mats, PARK_X, map) {
   // swap the blocking for the Blender models
   loadStationModels((G) => {
     for (const o of blk) o.removeFromParent();
-    const put = (group, x, z) => {
+    const put = (group, x, z, y = 0, ry = 0, parent = st) => {
       if (!group) return;
       const g = group.clone();
-      g.position.set(x, 0, z);
-      st.add(g);
+      g.position.set(x, y, z);
+      g.rotation.y = ry;
+      parent.add(g);
     };
     put(G.Canopy, cx, 0);
     put(G.Shop, shopX, 2);
@@ -380,6 +391,12 @@ export function makeGasStation(mats, PARK_X, map) {
       put(G.Island, ix, 0);
       for (const dz of PUMP_Z) put(G.Pump, ix, dz);
     }
+    // small props (Kit models: colours in the vertex colours); their lights and faces stay above
+    put(G.Pylon, 0, 0, 0, 0, pylon);
+    put(G.Booth, 0, 0, 0, 0, booth);
+    for (const [name, dz] of VENDS) put(G[name], front - 0.45, dz);
+    put(G.Ice, front - 0.5, 10.0);
+    for (const [tx, ty, tz, r] of TYRES) put(G.Tyre, tx, tz, ty, r);
   });
 
   // ------------------------------------------------------------------ update

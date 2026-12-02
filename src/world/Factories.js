@@ -408,7 +408,9 @@ export function makePalmParts() {
 }
 
 // ---------- sky set pieces (far away, unbent, no fog) ----------
-export function makeSearchlightMaterial() {
+// behind: the horizon searchlights. Their depth goes to the far plane, so anything solid (near peaks,
+// towers, trees) covers them wherever it stands, even past the beams' real 700 m.
+export function makeSearchlightMaterial({ behind = false } = {}) {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -423,7 +425,7 @@ export function makeSearchlightMaterial() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vN = normalize(normalMatrix * normal);
         vV = normalize(-mv.xyz);
-        gl_Position = projectionMatrix * mv;
+        gl_Position = projectionMatrix * mv;${behind ? 'gl_Position.z = gl_Position.w * 0.99999;' : ''}
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uColor; uniform float uI;

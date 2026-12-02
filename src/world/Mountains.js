@@ -99,6 +99,8 @@ export class Mountains {
             const side = v % 2 === 0 ? -1 : 1;
             const far = v >= 2;
             const valley = side > 0 && b.right.kind === 'valley';
+            // clear of the ropeway's ropes and its stations (world/Ropeway.js brings its own peak)
+            if (Math.abs(s + 20 - (world.ropeway?.s ?? -1e9)) < 170) return false;
             const h = (far ? 110 : 55) + hash(i, 210 + gk + v) * (far ? 120 : 60);
             const w = h * (1.3 + hash(i, 220 + gk + v) * 0.8);
             // (the near peaks on the right keep clear of the gas station's exit and its pines)

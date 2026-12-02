@@ -38,6 +38,7 @@ import { BridgeHarp } from './BridgeHarp.js';
 import { BridgeLife } from './BridgeLife.js';
 import { ShoreLife } from './ShoreLife.js';
 import { Vignettes } from './Vignettes.js';
+import { Ropeway } from './Ropeway.js';
 import { Clouds } from './Clouds.js';
 import { SkyLife } from './SkyLife.js';
 import { Birds } from './Birds.js';
@@ -84,6 +85,7 @@ export class World {
     this.harp = new BridgeHarp(scene, map, this.biomes);
     this.bridgeLife = new BridgeLife(scene, map, this.biomes);
     this.shoreLife = new ShoreLife(this, map); // the waterfront where the bridge lands: quay, harbour, abutments
+    this.ropeway = new Ropeway(this, map); // gondolas over the serpentine (we pass under them on bar 22)
     this.vignettes = new Vignettes(scene, map, this.biomes); // train, paraglider, dolphins, yacht, stunt plane
     this.skyLife = new SkyLife(this, map);
     this.birds = new Birds(this, map);
@@ -297,13 +299,16 @@ export class World {
       this.skyRig.add(t);
     });
 
-    // Searchlights behind the horizon: the kick + bar changes.
+    // Searchlights behind the horizon: the kick + bar changes. They sit behind the mountains:
+    // solid peaks cover them by depth (far-plane depth, see makeSearchlightMaterial) and they draw
+    // before the distant ridges (renderOrder -1), which paint over their feet.
     this.beamMats = [];
     this.beams = [];
     const bases = [-380, -230, -90, 120, 250, 390];
     bases.forEach((x, k) => {
-      const mat = makeSearchlightMaterial();
+      const mat = makeSearchlightMaterial({ behind: true });
       const beam = makeSearchlightBeam(mat);
+      beam.renderOrder = -1.2;
       beam.position.set(x, -5, -700);
       beam.userData.k = k;
       this.beams.push(beam);
@@ -549,6 +554,7 @@ export class World {
     this.harp.update(c.t, D, c.beat);
     this.bridgeLife.update(c.t, D, c.beat, c, this.dummy);
     this.shoreLife.update(c, D, camera, this.dummy);
+    this.ropeway.update(c, D);
     this.vignettes.update(c, D, camera, this.dummy);
     this.tunnelLights.update(D, () => 90 * (0.8 + c.pulse * 0.8));
     this.roadMat.userData.uniforms.uD.value = D;

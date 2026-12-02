@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bendMaterial } from '../render/bend.js';
-import { radialTexture } from './Factories.js';
+import { loadParts, partOf, radialTexture } from './Factories.js';
 import { hash, AHEAD } from './road.js';
 import { SPAN, PHASE, SIDES, SLOTS } from './PowerLines.js';
 import { makeGull } from './EndLot.js';
@@ -74,6 +74,28 @@ export class Birds {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       scene.add(m);
     }
+    // the Blender birds (tools/blender/build_skylife.py -> skylife.glb), built round the same pivots:
+    // sparrow body (feet at y 0) + wings hinged at x = 0; pelican body, inner / outer wings
+    loadParts('skylife.glb').then((parts) => {
+      const use = (mesh, name) => {
+        const p = partOf(parts, name);
+        if (p) Object.assign(mesh, { geometry: p.geometry, material: p.material });
+      };
+      use(this.bodies, 'Sparrow_Paint');
+      use(this.wingL, 'SparrowWingL_Paint');
+      use(this.wingR, 'SparrowWingR_Paint');
+      for (const g of this.pelicans) {
+        for (const o of [...g.children]) if (o.isMesh) o.removeFromParent();
+        const body = partOf(parts, 'Pelican_Paint');
+        if (body) g.add(new THREE.Mesh(body.geometry, body.material));
+        for (const w of g.userData.wings) {
+          const s = w.userData.side > 0 ? 'R' : 'L';
+          use(w.children[0], `PelicanWingIn${s}_Paint`);
+          use(w.userData.outer.children[0], `PelicanWingOut${s}_Paint`);
+        }
+        g.traverse((o) => (o.frustumCulled = false));
+      }
+    });
     this.takeoff = new Map(); // flock key -> song time it took off (reset when we seek back)
 
     // ---- pelicans

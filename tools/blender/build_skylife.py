@@ -31,6 +31,7 @@ MATS = {
     "Glass": mat("Sky_Glass", 0xFFFFFF, metal=0.3, rough=0.15),
     "GlowRed": mat("Glow_SkyRed", 0xFF2030, emit=True),
     "GlowGreen": mat("Glow_SkyGreen", 0x30FF70, emit=True),
+    "GlowLed": mat("Glow_SkyLed", 0xFF7AC0, emit=True),
 }
 P = "Paint"
 CREAM, PINK, DARK, STEEL, CHROME = 0xF4EFE6, 0xFF3D6A, 0x2C2D35, 0x6E717B, 0xCDD0D6
@@ -144,6 +145,157 @@ for sy in (-1, 1):
     pp.loft(P, CREAM, rings[2:])
 prop = pp.build(ao=False)
 
+
+# ================================================================ birds and the paraglider (nose -z)
+def foil_rev(chord, thick, z_le, y, x, segs=6, camber=0.25):
+    """airfoil section at x, leading edge at z_le, trailing behind it towards +z (birds fly to -z)"""
+    up, lo = [], []
+    for i in range(segs + 1):
+        u = (1 - math.cos(math.pi * i / segs)) / 2
+        t = thick * 5 * (0.2969 * math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1036 * u ** 4)
+        cb = camber * thick * math.sin(math.pi * u)
+        z = z_le + u * chord
+        up.append((x, y + cb + t, z))
+        lo.append((x, y + cb - t, z))
+    return up + list(reversed(lo[1:-1]))
+
+
+def bird_wing(k, col, side, span, chord0, chord1, thick, z_le0=0.0, sweep=0.0, droop=0.0, tip=None, n=5, fs=6):
+    """a wing from its hinge (x = 0) out to side * span: chord chord0 -> chord1, swept back by `sweep`
+    at the tip, drooping by `droop`; tip=(colour, fraction) paints the outer part (primaries)"""
+    secs = []
+    for i in range(n + 1):
+        f = i / n
+        ch = chord0 + (chord1 - chord0) * f ** 1.4
+        secs.append((f, foil_rev(max(ch, 0.01), thick * (1 - 0.5 * f), z_le0 + sweep * f * f, -droop * f * f, side * span * f, segs=fs)))
+    if tip is None:
+        k.loft(P, col, [s for _, s in secs])
+    else:
+        tcol, tf = tip
+        m = max(1, min(n - 1, round(n * (1 - tf))))  # the split section is shared by both parts
+        inner = [s for _, s in secs[: m + 1]]
+        outer = [s for _, s in secs[m:]]
+        k.loft(P, col, inner)
+        k.loft(P, tcol, outer)
+
+
+BROWN, CAP = 0x7A5642, 0x3A2A24
+# ---- wire bird (sparrow): nose -z, feet at y 0, ~0.3 m; wings hinged at x = 0 (the game puts the
+# hinges at x +-0.065, y 0.14 on the body and flaps them about z)
+sp = Kit("Sparrow", MATS, coll)
+# low poly: up to 160 of them sit on the wires
+sp.ball(P, BROWN, 0.085, (0, 0.12, 0.01), scale=(0.85, 0.9, 1.45), segs=8, rings=5)
+sp.ball(P, BROWN, 0.058, (0, 0.205, -0.11), segs=7, rings=4)
+sp.cyl(P, 0xD9A050, 0.02, 0.06, (0, 0.2, -0.18), axis="z", r2=0.002, rot=(0, math.pi, 0), segs=4)
+sp.box(P, CAP, (0.08, 0.015, 0.15), (0, 0.11, 0.18), rot=(-0.25, 0, 0))  # tail
+sp.box(P, 0x5A4034, (0.05, 0.07, 0.02), (0, 0.035, 0.0))  # feet
+sparrow = sp.build(ao=False)
+for side, nm in ((-1, "SparrowWingL"), (1, "SparrowWingR")):
+    w = Kit(nm, MATS, coll)
+    bird_wing(w, BROWN, side, 0.3, 0.13, 0.07, 0.012, z_le0=-0.06, sweep=0.04, tip=(CAP, 0.34), n=3, fs=3)
+    w.build(ao=False)
+
+# ---- pelican: modelled at 1/1.7 (the game scales the group 1.7), nose -z; wings: inner from its pivot
+# (x = 0) out to side * 0.75, outer from its own pivot (the game puts it at side * 0.75) out 0.7
+PEL, PEL_HEAD, PEL_BEAK, PEL_DARK = 0x6E625C, 0xE8DCC4, 0xE0A050, 0x3A3436
+pk = Kit("Pelican", MATS, coll)
+PB = Hull([(-0.55, 0.06, 0.05, 0.06, 2.0), (-0.4, 0.18, 0.05, 0.18, 2.2), (0.0, 0.22, 0.0, 0.2, 2.3), (0.4, 0.16, 0.02, 0.14, 2.2), (0.66, 0.04, 0.05, 0.03, 2.0)])
+PB.body(pk, P, PEL, segs=14)
+pk.ball(P, PEL_HEAD, 0.12, (0, 0.2, -0.62), scale=(0.9, 0.85, 1.2), segs=10, rings=6)  # head on the tucked neck
+pk.tube(P, PEL_HEAD, [(0, 0.06, -0.45), (0, 0.22, -0.52), (0, 0.2, -0.6)], 0.09, segs=8)
+pk.tube(P, PEL_BEAK, [(0, 0.19, -0.72), (0, 0.15, -1.1), (0, 0.13, -1.45)], 0.035, segs=6, r1=0.02)
+pk.ball(P, 0xD08A40, 0.07, (0, 0.11, -1.0), scale=(0.7, 0.8, 3.6), segs=8, rings=5)  # pouch
+pk.ball(P, 0x141416, 0.018, (0.07, 0.24, -0.68), segs=6, rings=4)
+pk.ball(P, 0x141416, 0.018, (-0.07, 0.24, -0.68), segs=6, rings=4)
+pk.prism(P, PEL_DARK, [(-0.1, 0.0), (0.1, 0.0), (0.15, 0.3), (-0.15, 0.3)], "y", 0.02, 0.05)  # tail fan
+pk.build(ao=False)
+for side, s in ((-1, "L"), (1, "R")):
+    wi = Kit(f"PelicanWingIn{s}", MATS, coll)
+    bird_wing(wi, PEL, side, 0.75, 0.5, 0.46, 0.035, z_le0=-0.22, sweep=0.0)
+    wi.build(ao=False)
+    wo = Kit(f"PelicanWingOut{s}", MATS, coll)
+    bird_wing(wo, PEL, side, 0.72, 0.42, 0.14, 0.03, z_le0=-0.2, sweep=0.12, tip=(PEL_DARK, 0.5))
+    wo.build(ao=False)
+
+# ---- gull (unlit silhouette in the game): modelled at 1/1.7, nose -z; inner wing from its pivot out
+# to side * 0.55, outer from its own pivot (side * 0.55, drooped by the game) out 0.5
+GULL = 0xE6E2DC
+gk = Kit("Gull", MATS, coll)
+GB = Hull([(-0.36, 0.03, 0.03, 0.03, 2.0), (-0.28, 0.07, 0.03, 0.07, 2.0), (-0.1, 0.085, 0.0, 0.08, 2.2), (0.15, 0.06, 0.0, 0.055, 2.2), (0.32, 0.02, 0.02, 0.015, 2.0)])
+GB.body(gk, P, GULL, segs=8)
+gk.cyl(P, 0xE0B040, 0.018, 0.09, (0, 0.03, -0.4), axis="z", r2=0.004, segs=6)
+gk.prism(P, GULL, [(-0.05, 0.0), (0.05, 0.0), (0.11, 0.2), (0.0, 0.16), (-0.11, 0.2)], "y", 0.005, 0.025)  # tail
+gk.build(ao=False)
+for side, s in ((-1, "L"), (1, "R")):
+    wi = Kit(f"GullWingIn{s}", MATS, coll)
+    bird_wing(wi, GULL, side, 0.56, 0.26, 0.22, 0.02, z_le0=-0.12, sweep=0.02, n=2, fs=3)
+    wi.build(ao=False)
+    wo = Kit(f"GullWingOut{s}", MATS, coll)
+    bird_wing(wo, GULL, side, 0.52, 0.22, 0.04, 0.016, z_le0=-0.1, sweep=0.16, tip=(0x2A2A30, 0.34), n=3, fs=3)
+    wo.build(ao=False)
+
+# ---- paraglider: canopy arc of radius 5.2 round the origin (0 = top, +-1.1 rad), chord along z with
+# the leading edge at -z, the pilot hanging at y ~ -1.8; Glider_GlowLed = the LED strip under the
+# leading edge (the game lights it in the theme's accent, pulsing)
+gl = Kit("Glider", MATS, coll)
+R = 5.2
+A = 1.12
+CELLS = 11
+STRIPE = [PINK, CREAM, 0xFFB347]
+
+
+def canopy_sec(a, chord, thick):
+    u = (math.sin(a), math.cos(a), 0.0)
+    pts = []
+    for x, y, z in foil_rev(chord, thick, -chord / 2, 0.0, 0.0, segs=7, camber=0.6):
+        pts.append((u[0] * (R + y), u[1] * (R + y), z))
+    return pts
+
+
+def chord_at(a):
+    return 2.7 * (0.55 + 0.45 * math.cos(min(1.0, abs(a) / A) * math.pi / 2) ** 0.6)
+
+
+for i in range(CELLS):
+    a0 = -A + 2 * A * i / CELLS
+    a1 = -A + 2 * A * (i + 1) / CELLS
+    secs = [canopy_sec(a0 + (a1 - a0) * j / 2, chord_at(a0 + (a1 - a0) * j / 2), 0.17) for j in range(3)]
+    col = STRIPE[min(i, CELLS - 1 - i) % 3]
+    gl.loft(P, col, secs)
+    am = (a0 + a1) / 2  # cell intake: a dark slot under the leading edge
+    c = chord_at(am)
+    u = (math.sin(am), math.cos(am))
+    gl.box(P, DARK, (0.55, 0.06, 0.05), (u[0] * (R - 0.05), u[1] * (R - 0.05), -c / 2 + 0.12), rot=(0, 0, -am), r=0.02)
+# LED strip along the leading edge
+led = []
+for j in range(33):
+    a = -A * 0.95 + 2 * A * 0.95 * j / 32
+    c = chord_at(a)
+    led.append((math.sin(a) * (R - 0.12), math.cos(a) * (R - 0.12), -c / 2 + 0.02))
+gl.tube("GlowLed", 0xFFFFFF, led, 0.05, segs=6)
+# lines: from four rows under the canopy to the two risers, risers to the harness
+for sx in (-1, 1):
+    riser = (sx * 0.3, -1.05, 0.05)
+    for a in (0.15, 0.4, 0.65, 0.9, 1.05):
+        for z in (-0.6, 0.2, 0.8):
+            c = chord_at(a)
+            if abs(z) > c / 2:
+                continue
+            top = (sx * math.sin(a) * (R - 0.1), math.cos(a) * (R - 0.1), z)
+            gl.tube(P, 0x3A3A44, [top, riser], 0.012, segs=3)
+    gl.tube(P, DARK, [riser, (sx * 0.24, -1.45, 0.08)], 0.025, segs=4)
+# pilot sitting in the harness pod: helmet in the channel pink, arms up on the brakes
+gl.box(P, 0x3A3F52, (0.5, 0.42, 0.9), (0, -1.85, 0.2), rot=(0.15, 0, 0), r=0.14)  # pod
+gl.ball(P, 0xE39B3B, 0.22, (0, -1.5, 0.05), scale=(1.05, 1.35, 0.9), segs=10, rings=6)  # jacket
+gl.ball(P, 0xE8B089, 0.12, (0, -1.15, 0.0), segs=10, rings=6)
+gl.ball(P, PINK, 0.135, (0, -1.1, 0.02), scale=(1, 0.8, 1.05), segs=10, rings=6)
+for sx in (-1, 1):
+    gl.tube(P, 0xE39B3B, [(sx * 0.2, -1.4, 0.05), (sx * 0.3, -1.25, 0.1), (sx * 0.3, -1.08, 0.05)], 0.055, segs=6)
+    gl.ball(P, 0xE8B089, 0.05, (sx * 0.3, -1.06, 0.05), segs=6, rings=4)
+    gl.tube(P, 0x3A3F52, [(sx * 0.12, -1.95, -0.2), (sx * 0.14, -2.0, -0.6), (sx * 0.14, -2.3, -0.75)], 0.07, segs=6)
+gl.box(P, PINK, (0.35, 0.3, 0.25), (0, -1.7, 0.6), r=0.08)  # reserve pack behind
+glider = gl.build(ao=True, ao_distance=0.6, samples=16, ground=False, order=["Paint", "GlowLed"])
+
 tris = export(coll, os.path.join(OUT_DIR, "skylife.glb"))
 for o in coll.objects:
     print(f"  {o.name}: {sum(len(p.vertices) - 2 for p in o.data.polygons)} tris")
@@ -158,4 +310,14 @@ if PREVIEW:
     look(f"{PREVIEW}_plane_side.png", (-14, 2, 1), (0, 0.3, 0), 35)  # the banner plane, side-on
     look(f"{PREVIEW}_plane_front.png", (9, 5, 13), (0, 0.3, 0.3), 35)
     look(f"{PREVIEW}_plane_below.png", (6, -7, -9), (0, 0.2, 0), 35)
+    for o in coll.objects:
+        o.hide_render = not o.name.startswith(("Glider", "Sparrow", "Pelican", "Gull"))
+    lay = {"Glider": (0, 0, 0), "Sparrow": (9, 0, 0), "Pelican": (12, 0, 0), "Gull": (15.5, 0, 0)}
+    for o in coll.objects:
+        for pre, (x, y, z) in lay.items():
+            if o.name.startswith(pre):
+                o.location = G(x + (0.065 * (1 if "WingR" in o.name else -1) if pre == "Sparrow" and "Wing" in o.name else 0) + (0.75 * (1 if o.name.endswith("R_Paint") else -1) if "Out" in o.name and pre == "Pelican" else 0) + (0.55 * (1 if o.name.endswith("R_Paint") else -1) if "Out" in o.name and pre == "Gull" else 0), y + (0.14 if pre == "Sparrow" and "Wing" in o.name else 0), z)
+    look(f"{PREVIEW}_glider.png", (4, 1, -14), (0, 1.8, 0), 40)
+    look(f"{PREVIEW}_birds.png", (12.5, 2.2, -6), (12.5, 0.2, 0), 35)
+    look(f"{PREVIEW}_birds_top.png", (12.5, 5, 1), (12.5, 0, 0), 35)
 print(f"skylife: ~{tris} tris")

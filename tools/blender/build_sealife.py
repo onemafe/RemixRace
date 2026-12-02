@@ -215,6 +215,30 @@ for i in range(6):
     lk.box(P, 0xCFC8BE, (0.7, 0.08, 0.5), (cx - 0.2 - i * 0.45, TY0 + 0.05, cz + 2.4 + i * 0.6), r=0.03)
 lighthouse = lk.build(ao=True, ao_distance=2.5, samples=24, ground=False, order=["Paint", "Rock", "GlowWin"])
 
+# ================================================================ dolphin (nose -z, ~4.4 m, instanced)
+dk = Kit("Dolphin", MATS, coll)
+DB = Hull([
+    (-2.55, 0.04, -0.1, 0.04, 2.0),
+    (-2.35, 0.1, -0.1, 0.08, 2.0),
+    (-2.0, 0.14, -0.08, 0.12, 2.0),
+    (-1.75, 0.3, -0.02, 0.32, 2.1),
+    (-1.4, 0.46, 0.05, 0.46, 2.2),
+    (-0.6, 0.56, 0.02, 0.52, 2.2),
+    (0.3, 0.5, 0.0, 0.46, 2.2),
+    (1.1, 0.3, 0.03, 0.28, 2.1),
+    (1.75, 0.12, 0.04, 0.12, 2.0),
+    (2.0, 0.06, 0.04, 0.06, 2.0),
+])
+DB.body(dk, P, 0x5E7590, segs=16)
+DB.patch(dk, P, 0xDCE2E8, -2.3, 1.2, -150, -30, off=0.012, nth=6, step=0.4)  # pale belly
+for sx in (-1, 1):
+    dk.ball(P, 0x141418, 0.045, (sx * 0.27, 0.06, -1.55), segs=6, rings=4)
+    # pectoral flippers, swept back
+    dk.prism(P, 0x52677F, [(sx * 0.38, -1.15), (sx * 0.38, -0.75), (sx * 0.95, -0.42), (sx * 0.88, -0.68)], "y", -0.27, -0.22)
+dk.prism(P, 0x4E6380, [(-0.2, 0.45), (0.5, 0.45), (0.55, 1.05), (0.3, 0.95)], "x", -0.05, 0.05, r=0.02)  # dorsal fin
+dk.prism(P, 0x4E6380, [(-0.08, 1.8), (0.08, 1.8), (0.85, 2.35), (0.6, 2.45), (0.0, 2.2), (-0.6, 2.45), (-0.85, 2.35)], "y", 0.02, 0.07, r=0.015)  # flukes
+dolphin = dk.build(ao=True, ao_distance=0.4, samples=16, ground=False)
+
 tris = export(coll, os.path.join(OUT_DIR, "sealife.glb"))
 for o in coll.objects:
     print(f"  {o.name}: {sum(len(p.vertices) - 2 for p in o.data.polygons)} tris")
@@ -225,7 +249,7 @@ if bpy.app.background:
 if PREVIEW:
     look = workbench_preview(1400, 800)
     bpy.context.scene.camera.data.clip_end = 2000
-    for o in lighthouse.values():
+    for o in list(lighthouse.values()) + list(dolphin.values()):
         o.hide_render = True
     look(f"{PREVIEW}_yacht_stern.png", (-18, 9, 34), (0, 3, 0), 35)
     look(f"{PREVIEW}_yacht_side.png", (-42, 6, -4), (0, 4, -4), 35)
@@ -235,4 +259,10 @@ if PREVIEW:
         o.hide_render = True
     look(f"{PREVIEW}_lighthouse.png", (80, 35, 95), (0, 30, 0), 35)
     look(f"{PREVIEW}_lighthouse_top.png", (14, 61, 16), (0, 58, 0), 35)
+    for o in lighthouse.values():
+        o.hide_render = True
+    for o in dolphin.values():
+        o.hide_render = False
+    look(f"{PREVIEW}_dolphin.png", (5, 2.5, -5), (0, 0, 0), 35)
+    look(f"{PREVIEW}_dolphin_side.png", (8, 0.3, 0), (0, 0, 0), 35)
 print(f"sealife: ~{tris} tris")

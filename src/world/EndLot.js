@@ -7,7 +7,7 @@
 // Local origin: z = 0 is our stall (s = end distance), x is world x (road centre = 0, lot on the right).
 import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
-import { glowMat, loadModel, makeLampParts, makePalmParts, makeParkedCar, makeTrafficVehicle, radialTexture } from './Factories.js';
+import { glowMat, loadModel, loadParts, makeLampParts, makePalmParts, makeParkedCar, makeTrafficVehicle, partOf, radialTexture } from './Factories.js';
 import { PALETTE } from './palette.js';
 import { makePier } from './Pier.js';
 import { hash } from './road.js';
@@ -83,6 +83,7 @@ export function makeGull(mat) {
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.7), mat);
   g.add(body);
   const wings = [];
+  const parts = [[body, 'Gull_Paint']];
   for (const side of [-1, 1]) {
     const pivot = new THREE.Group();
     const inner = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.03, 0.26).translate(side * 0.3, 0, 0), mat);
@@ -93,9 +94,18 @@ export function makeGull(mat) {
     pivot.userData.side = side;
     g.add(pivot);
     wings.push(pivot);
+    const s = side > 0 ? 'R' : 'L';
+    parts.push([inner, `GullWingIn${s}_Paint`], [outer, `GullWingOut${s}_Paint`]);
   }
   g.userData.wings = wings;
   g.scale.setScalar(1.7);
+  // the Blender gull's shapes (skylife.glb, same pivots); it stays an unlit silhouette in `mat`
+  loadParts('skylife.glb').then((set) => {
+    for (const [mesh, name] of parts) {
+      const p = partOf(set, name);
+      if (p) mesh.geometry = p.geometry;
+    }
+  });
   return g;
 }
 

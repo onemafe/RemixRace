@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bendMaterial } from '../render/bend.js';
-import { glowMat, radialTexture } from './Factories.js';
+import { glowMat, loadParts, partOf, partsGroup, radialTexture, setGlow } from './Factories.js';
 import { makeYacht, danceLights, makeTrain, makeViaduct, TRAIN } from './BridgeLife.js';
 import { makePropPlane } from './SkyLife.js';
 
@@ -31,11 +31,16 @@ const GLIDERS = [
   { pass: 168, x: -48, y: 30, side: -1 }, // over the sea along the coast
 ];
 const GLIDE_V = 10; // m/s its own speed along the road
+// x: the nearest one's distance from the road, ahead: how far ahead of us the pod swims, spread:
+// metres between them across / along, h: jump height
 const PODS = [
-  { b0: 134, b1: 191, x: 38, side: -1 }, // coast, sea on the left
-  { b0: 199, b1: 211, x: 34, side: 1 }, // under the bridge, right side (before the pink car comes)
+  // coast, sea on the left: right off the beach (water from 32 m), close ahead, so they read past the
+  // palms and the sea wall
+  { b0: 134, b1: 191, x: 33, side: -1, ahead: 44, spread: [3.5, 7], h: 7 },
+  // under the bridge, right side (before the pink car comes)
+  { b0: 199, b1: 211, x: 34, side: 1, ahead: 72, spread: [5, 9], h: 5.5 },
 ];
-const POD_SCALE = 1.5; // bigger than life, so they read at night from the road
+const POD_SCALE = 1.8; // bigger than life, so they read at night from the road
 // leaps across the road at the start of the bridge: launch beats (alternating sides), each crossing a
 // spot CROSS metres ahead of where we are at the launch (fixed on the road: we close in as it flies)
 const LEAPS = { beats: [191, 192, 193, 194, 195, 196, 197], dur: 2.2, cross: 110, X: 28, H: 10, scale: 1.8 };
@@ -92,10 +97,18 @@ function makeGlider() {
   }
   const pilot = vcol(new THREE.BoxGeometry(0.55, 1.0, 0.6).translate(0, -1.8, 0.1), 0x1c1d26);
   const canopyMat = std({ color: 0xffffff, roughness: 0.6, vertexColors: true, side: THREE.DoubleSide, emissive: 0x220a18 });
-  g.add(new THREE.Mesh(mergeGeometries(cells), canopyMat));
-  g.add(new THREE.Mesh(mergeGeometries([...lines, pilot]), std({ color: 0xffffff, roughness: 0.8, vertexColors: true })));
-  const gm = glowMat(0xffffff, 1, { vertexColors: true });
-  g.add(new THREE.Mesh(mergeGeometries(glow), gm));
+  const body = new THREE.Group(); // blocking until the Blender paraglider (skylife.glb) loads
+  body.add(new THREE.Mesh(mergeGeometries(cells), canopyMat));
+  body.add(new THREE.Mesh(mergeGeometries([...lines, pilot]), std({ color: 0xffffff, roughness: 0.8, vertexColors: true })));
+  const gm = glowMat('accent', 1); // the LED strip: the theme's accent, pulsing
+  body.add(new THREE.Mesh(mergeGeometries(glow), gm));
+  g.add(body);
+  loadParts('skylife.glb').then((parts) => {
+    const model = partsGroup(parts, 'Glider', (k) => (k === 'GlowLed' ? gm : null), { shadows: false });
+    if (!model) return;
+    body.clear();
+    body.add(model);
+  });
   noShadow(g);
   return { group: g, glow: gm };
 }
@@ -146,6 +159,11 @@ export class Vignettes {
     // ---- dolphins
     const dMat = std({ color: 0xffffff, roughness: 0.3, metalness: 0.15, vertexColors: true, emissive: 0x1d4c66 });
     this.dolphins = new THREE.InstancedMesh(dolphinGeometry(), dMat, 8);
+    // the Blender dolphin (sealife.glb: Dolphin_Paint, nose -z like the blocking)
+    loadParts('sealife.glb').then((parts) => {
+      const p = partOf(parts, 'Dolphin_Paint');
+      if (p) Object.assign(this.dolphins, { geometry: p.geometry, material: p.material });
+    });
     this.splash = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), additive(0x9feaff), 16);
     this.leapS = LEAPS.beats.map((b) => this.sAt(b) + LEAPS.cross); // road distance of each crossing
     this.splash.setColorAt(0, new THREE.Color());
@@ -215,7 +233,7 @@ export class Vignettes {
       const turn = Math.sin(t * 0.25 + o.pass);
       this.glider.position.set(o.x + 9 * turn, o.y + 2 * Math.sin(t * 0.4), -rel);
       this.glider.rotation.set(0.05, 0.25 * Math.cos(t * 0.25 + o.pass), -0.35 * Math.cos(t * 0.25 + o.pass), 'YXZ');
-      this.gliderGlow.color.setScalar(1.2 + 2.5 * c.pulse);
+      setGlow(this.gliderGlow, 1.2 + 2.5 * c.pulse);
     }
     this.glider.visible = gv;
 
@@ -226,15 +244,15 @@ export class Vignettes {
       if (beat < pod.b0 || beat > pod.b1) continue;
       const fade = ss(pod.b0, pod.b0 + 2, beat) * (1 - ss(pod.b1 - 2, pod.b1, beat));
       if (fade <= 0) continue;
-      const ahead = 72 + 10 * Math.sin(t * 0.13);
+      const ahead = pod.ahead + 0.14 * pod.ahead * Math.sin(t * 0.13);
       for (let k = 0; k < 4; k++) {
         // each one jumps every 2 beats, in turn half a beat apart: in the air for one beat
         const ph = (((beat - pod.b0 + k * 0.5) % 2) + 2) % 2;
-        const x = pod.side * (pod.x + 5 * k + 1.5 * Math.sin(t * 0.3 + k));
-        const z = -(ahead + 9 * k);
+        const x = pod.side * (pod.x + pod.spread[0] * k + 1.5 * Math.sin(t * 0.3 + k));
+        const z = -(ahead + pod.spread[1] * k);
         if (ph < 1 && nd < 8) {
           const f = ph;
-          const y = -1.4 + 5.5 * Math.sin(Math.PI * f) * fade;
+          const y = -1.4 + pod.h * Math.sin(Math.PI * f) * fade;
           this._e.set((0.5 - f) * 1.7, 0, 0.15 * Math.sin(k + beat));
           this._q.setFromEuler(this._e);
           this._m.compose(this._p.set(x, y, z - 8 * f), this._q, this._s.setScalar(fade * POD_SCALE));

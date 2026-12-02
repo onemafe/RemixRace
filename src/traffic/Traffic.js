@@ -489,6 +489,9 @@ export class Traffic {
     const V = this.vehicles;
     let n = 0;
     let nb = 0; // generic boxes (plain vehicles only)
+    // tail lights of the plain vehicles this frame, flat: x, y, z, half width, r, g, b (road reflections)
+    const tails = (this.tailLights ||= []);
+    tails.length = 0;
     let hits = 0;
     const M = this.models;
     const SP = this.special;
@@ -585,6 +588,7 @@ export class Traffic {
       let tl = 0.9 + 5 * Math.exp(-(t - lastNote) * 7);
       if (v.kind === 'hazard') tl += fx.hat * 6;
       this.tails.setColorAt(nb, this._c.copy(this._tail).multiplyScalar(tl));
+      tails.push(x, 0.85, zRear + 0.03, v.w * 0.45, this._c.r, this._c.g, this._c.b);
       if (T) T.tail.setColorAt(k, this._c);
 
       // side strip: dim before, pink after overtaking (bright flash fading to a glow), red if hit

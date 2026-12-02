@@ -310,6 +310,8 @@ export class World {
     const segs = 160;
     this.ground = new Ground(this.scene, this.biomes);
     this.roadMat = makeRoadMaterial();
+    const end = this.map.endDistance;
+    this.roadMat.userData.uniforms.uEdgeGap.value.set(-10, 85, end - 115, end + 10); // = _lotGap
     const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2 + 1.2, STRIP_LEN, 1, segs).rotateX(-Math.PI / 2), this.roadMat);
     road.position.set(0, 0, zc);
     road.frustumCulled = false;
@@ -408,7 +410,7 @@ export class World {
     void map;
   }
 
-  // gap in the right edge line where the car drives out of / into the lot
+  // gap in the right edge line where the car drives out of / into the lot (mirrored in uEdgeGap above)
   _lotGap(s) {
     const end = this.map.endDistance;
     return (s > -10 && s < 85) || (s > end - 115 && s < end + 10);

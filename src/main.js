@@ -33,6 +33,7 @@ import { LookPanel } from './debug/LookPanel.js';
 import { theme, setTheme, toggleTheme, updateTheme } from './theme.js';
 import { lookUniforms } from './render/stylize.js';
 import { look, applyLook } from './render/look.js';
+import { wetUniforms, TAIL_N } from './world/RoadMaterial.js';
 
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const _moonCol = new THREE.Color();
@@ -139,6 +140,28 @@ function updatePenalty(dt, hits) {
 }
 const cinema = new Cinema(map);
 
+// Tail lights reflected on the wet road (world/RoadMaterial.js): ours in slot 0, then the nearest
+// traffic ahead. tails: flat x, y, z, half width, r, g, b per vehicle (Traffic.tailLights).
+const _tailOrder = [];
+function setTailReflections(tails = []) {
+  const P = wetUniforms.uTailP.value;
+  const C = wetUniforms.uTailC.value;
+  P[0].set(player.x, 0.72 + player.y, 2.21, 0.55);
+  C[0].copy(neon.tail.color).multiplyScalar(0.3);
+  _tailOrder.length = 0;
+  for (let i = 0; i < tails.length; i += 7) if (tails[i + 2] < 4) _tailOrder.push(i); // ahead of the camera
+  _tailOrder.sort((a, b) => tails[b + 2] - tails[a + 2]); // nearest first (largest z)
+  for (let k = 1; k < TAIL_N; k++) {
+    const i = _tailOrder[k - 1];
+    if (i === undefined) {
+      P[k].w = 0;
+      continue;
+    }
+    P[k].set(tails[i], tails[i + 1], tails[i + 2], tails[i + 3]);
+    C[k].setRGB(tails[i + 4], tails[i + 5], tails[i + 6]).multiplyScalar(0.6);
+  }
+}
+
 // ---------- loop ----------
 let last = performance.now();
 let running = false;
@@ -223,6 +246,7 @@ function frame(now) {
   }
   setGlow(neon.pool, (0.12 + fxState.pulse * 1.1 + bassRoll.flash(t) * 0.7) * (1 - lift));
   let hits = traffic.update(t, D, player.x, fxState, player.y);
+  setTailReflections(traffic.tailLights);
   // ride ramps, decks and roofs; fly off kickers. A landing drops a ring on the road.
   player.updateVertical(playing ? dt : 0, D, traffic.ground, traffic.kick);
   if (player.landed > 4) bassRoll._spawnRing(D, player.x, t);

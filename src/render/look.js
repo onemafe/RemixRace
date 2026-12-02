@@ -4,6 +4,7 @@
 //   skyFogUniforms painted depth of the far haze (render/bend.js)
 //   glowUniforms   lamp halos and rain cones (world/LampGlow.js)
 //   skyLook        painted clouds (world/Clouds.js)
+//   wetUniforms    reflection streaks on the wet road (world/RoadMaterial.js)
 //   bloom / grade  post passes (main.js, render/GradePass.js)
 // Change the defaults here; tuned values saved by the panel override them in that browser only.
 import * as THREE from 'three';
@@ -11,6 +12,7 @@ import { lookUniforms } from './stylize.js';
 import { skyFogUniforms } from './bend.js';
 import { glowUniforms } from '../world/LampGlow.js';
 import { skyLook } from '../world/Clouds.js';
+import { wetUniforms } from '../world/RoadMaterial.js';
 import { ch, themed } from '../theme.js';
 
 export const look = {
@@ -52,6 +54,13 @@ export const look = {
   haloSize: 3.2, // soft glow round each lamp head, m
   haloGain: 0.5,
   coneGain: 0.45, // light cones under the lamps in the rain
+  // ---- wet road mirror: every light draws a long streak down the road towards the camera
+  wetGain: 0.75,
+  wetStretch: 0.14, // how long the streaks are (angle tolerance along, rad)
+  wetWidth: 0.3, // how wide (m, plus the light's own width)
+  wetRipple: 0.5, // wobble of the streak edges (ripples on the water)
+  wetPatchy: 0.85, // patches: 0 = evenly wet, 1 = reflections only in the wet patches
+  wetPatchSize: 1, // size of the wet patches (x)
   // ---- glossy surfaces (car paint, glass, chrome)
   paintSpec: 0.8, // crisp toon highlight instead of the physical one
   paintSpecGain: 3,
@@ -100,6 +109,8 @@ export function applyLook(sunUp = 0, { bloom, grade } = {}) {
   glowUniforms.uCone.value.y = L.coneGain;
   skyLook.uPaint.value = L.cloudPaint;
   skyLook.uEdgeGlow.value = L.cloudEdge;
+  wetUniforms.uWetRefl.value.set(L.wetGain, L.wetStretch, L.wetWidth, L.wetRipple);
+  wetUniforms.uWetPatch.value.set(L.wetPatchy, L.wetPatchSize);
 
   if (bloom) {
     bloom.strength = L.bloom;

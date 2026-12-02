@@ -4,7 +4,7 @@
 //              around us, still roaming freely across the lanes: drive into it and we're ON AIR (the
 //              spot on us always means the TV shows us)
 //   turn     : it swings round behind us, overtakes overhead and settles ahead of us, side-on, with
-//              the open door (the cameraman) facing back at us
+//              the open door (the cameraman, left-hand side) facing back at us
 //   show     : the spotlight settles into a walk across the lanes: one lane per bar, a
 //              slow glide through most of the bar (no jerks). Drive in its circle and we're ON AIR: the beam turns pink,
 //              the live TV inset shows us (fx/NewsCam.js) and the on-air clock runs. Nothing bad
@@ -14,7 +14,7 @@
 // Position along the road is a function of song position; only the on-air state is stateful.
 import * as THREE from 'three';
 import { bendMaterial, BEND_GLSL, bendUniforms } from '../render/bend.js';
-import { radialTexture } from '../world/Factories.js';
+import { glowMat, loadParts, partsGroup, radialTexture } from '../world/Factories.js';
 import { laneX } from '../world/road.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
@@ -106,7 +106,9 @@ export class HeliChase {
     const body = std({ color: 0xe9e8f0, metalness: 0.3, roughness: 0.4 });
     const dark = std({ color: 0x15161e, metalness: 0.5, roughness: 0.4 });
     const band = std({ color: 0xff4fa3, metalness: 0.2, roughness: 0.4, emissive: 0x5a0f35 });
-    root.add(
+    // blocking, until the Blender model (heli.glb) loads
+    const hull = new THREE.Group();
+    hull.add(
       new THREE.Mesh(new THREE.SphereGeometry(1.6, 12, 8).scale(1, 0.9, 1.5), body), // cabin
       new THREE.Mesh(new THREE.BoxGeometry(3.25, 0.35, 2.2).translate(0, -0.25, 0), band), // channel colours
       new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 6).translate(0, 0.3, 4.4), body), // tail
@@ -114,23 +116,41 @@ export class HeliChase {
       new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.4, 0.8).translate(0, 1.0, 7.3), band), // fin
       new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 3).translate(0, -1.55, 0), dark), // skids
       new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8).translate(0, -1.15, -2.0), dark), // camera ball
+      // open door on the left side (-x, towards us in the show): the cameraman's dark doorway
+      new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.1, 1.3).translate(-1.62, 0.05, 0.1), std({ color: 0x07070a, roughness: 0.9 })),
     );
-    // open door on the right side (+x): the cameraman's dark doorway
-    root.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.1, 1.3).translate(1.62, 0.05, 0.1), std({ color: 0x07070a, roughness: 0.9 })));
-    const rotor = new THREE.Mesh(new THREE.BoxGeometry(10, 0.05, 0.3), dark);
+    // rotors: pivot nodes the update spins (main about y, tail about x); the blades hang inside
+    const rotor = new THREE.Group();
     rotor.position.y = 1.55;
-    const tailRotor = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.8, 0.16), dark);
+    rotor.add(new THREE.Mesh(new THREE.BoxGeometry(10, 0.05, 0.3), dark));
+    const tailRotor = new THREE.Group();
     tailRotor.position.set(0.2, 1.0, 7.3);
-    root.add(rotor, tailRotor);
+    tailRotor.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.8, 0.16), dark));
+    root.add(hull, rotor, tailRotor);
     const blink = (c, s) => new THREE.Mesh(new THREE.PlaneGeometry(s, s), additive(c));
-    const beacon = blink(new THREE.Color(3, 0.3, 0.4), 2.4);
-    beacon.position.set(0, 1.9, 1);
+    const beacon = blink(new THREE.Color(3, 0.3, 0.4), 2.4); // over the red dome on the cowling
+    beacon.position.set(0, 1.45, 1.55);
     const strobe = blink(new THREE.Color(3, 3, 3), 3.4);
     strobe.position.set(0, -1.2, 0.2);
-    const lamp = blink(new THREE.Color(2.5, 2.6, 3), 2.2);
-    lamp.position.set(0, -1.3, -1.6);
-    const tally = blink(new THREE.Color(4, 0.4, 0.6), 1.4); // red "recording" light by the door
-    tally.position.set(1.75, 0.75, 0.1);
+    const lamp = blink(new THREE.Color(2.5, 2.6, 3), 2.2); // the searchlight lens (the beam starts here)
+    lamp.position.set(0, -1.5, -1.6);
+    const tally = blink(new THREE.Color(4, 0.4, 0.6), 1.4); // red "recording" light over the door
+    tally.position.set(-1.3, 1.05, 0.1);
+    // the Blender helicopter (tools/blender/build_heli.py): cream with the channel's pink stripe,
+    // the cameraman in the open left-hand door; rotors modelled round the same pivots
+    loadParts('heli.glb').then((parts) => {
+      const glow = (k) => ({ GlowLamp: glowMat(0xfff2dc, 2.2), GlowRed: glowMat(0xff2030, 2.4), GlowGreen: glowMat(0x30ff70, 1.6) })[k] ?? null;
+      const model = partsGroup(parts, 'Heli', glow, { shadows: false });
+      const blades = partsGroup(parts, 'HeliRotor', glow, { shadows: false });
+      const tailBlades = partsGroup(parts, 'HeliTail', glow, { shadows: false });
+      if (!model || !blades || !tailBlades) return;
+      hull.clear();
+      hull.add(model);
+      rotor.clear();
+      rotor.add(blades);
+      tailRotor.clear();
+      tailRotor.add(tailBlades);
+    });
     root.add(beacon, strobe, lamp, tally);
     // searchlight cone: apex at the lamp (uv.y = 1), opening to the ground
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 3.2, 1, 16, 1, true).translate(0, -0.5, 0), beamMaterial());
@@ -206,7 +226,7 @@ export class HeliChase {
     }
     h.root.position.set(x, y, -rel);
     this.pos.copy(h.root.position);
-    // modelled nose to -z. Show: yawed nose-left so the right-hand door (the cameraman) faces us
+    // modelled nose to -z. Show: yawed nose-left so the left-hand door (the cameraman) faces us
     const yaw = THREE.MathUtils.lerp(Math.sin(t * 0.13) * 0.25, 1.15 + Math.sin(t * 0.6) * 0.08, ss(2, 7, u)) - 1.9 * leave;
     h.root.rotation.set(-0.08 + 0.05 * chaseK, yaw, Math.sin(t * 0.21) * 0.06 + 0.35 * leave, 'YXZ');
     h.rotor.rotation.y = t * 38;

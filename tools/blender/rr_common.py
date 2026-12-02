@@ -267,6 +267,225 @@ class Obj:
         return obs
 
 
+# ---------------------------------------------------------------- colour-kit modelling (game axes)
+_G2B = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))  # game -> Blender (= G())
+_AXIS = {"x": Euler((0, math.pi / 2, 0)), "y": Euler((-math.pi / 2, 0, 0)), "z": Euler((0, 0, 0))}
 
-OUT_DIR = globals().get("OUT_DIR", "C:/Vibecoding/RemixRace/assets/blender")
+
+def text_mesh(body, size=1.0, extrude=0.02, align="CENTER"):
+    """a Blender mesh of `body` written in the x-y plane (facing +z), centred on the origin"""
+    cu = bpy.data.curves.new("rr_text", "FONT")
+    cu.body = body
+    cu.size = size
+    cu.extrude = extrude
+    cu.align_x = align
+    cu.align_y = "CENTER"
+    ob = bpy.data.objects.new("rr_text", cu)
+    bpy.context.scene.collection.objects.link(ob)
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    bpy.data.objects.remove(ob, do_unlink=True)
+    bpy.data.curves.remove(cu)
+    return me
+
+
+class Kit:
+    """One object modelled in GAME axes (x right, y up, z towards the camera / back), every piece
+    coloured through vertex colours (= piece colour x baked AO), like <T>_Dark in build_special.py.
+    Pieces are Parts keyed by (category, colour); build() bakes AO, joins them per category and names
+    the results <name>_<category>, each with the category's material from `mats` (keep the material
+    white for vertex-coloured categories; Glow* categories are replaced by the game)."""
+
+    def __init__(self, name, mats, coll):
+        self.name, self.mats, self.coll = name, mats, coll
+        self.parts = {}
+        self.cuts = {}
+
+    def p(self, cat, col):
+        k = (cat, col)
+        if k not in self.parts:
+            self.parts[k] = Part(self.coll, f"{self.name}_{cat}_{col:06x}", self.mats[cat])
+        return self.parts[k]
+
+    def cut(self, cat, col, size, loc):
+        """boolean-subtract a box (game axes) from the (cat, col) piece at build time (solver EXACT):
+        doorways, recesses"""
+        self.cuts.setdefault((cat, col), []).append((size, loc))
+
+    def _apply_cuts(self, ob, cuts):
+        for size, loc in cuts:
+            me = bpy.data.meshes.new("rr_cutter")
+            bm = bmesh.new()
+            mtx = Matrix.Translation(G(*loc)) @ Matrix.Diagonal((size[0], size[2], size[1], 1))
+            bmesh.ops.create_cube(bm, size=1.0, matrix=mtx)
+            bm.to_mesh(me)
+            bm.free()
+            cutter = bpy.data.objects.new("rr_cutter", me)
+            bpy.context.scene.collection.objects.link(cutter)
+            md = ob.modifiers.new("cut", "BOOLEAN")
+            md.operation, md.solver, md.object = "DIFFERENCE", "EXACT", cutter
+            dg = bpy.context.evaluated_depsgraph_get()
+            new = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+            ob.modifiers.remove(md)
+            old = ob.data
+            ob.data = new
+            new.name = old.name
+            bpy.data.meshes.remove(old)
+            bpy.data.objects.remove(cutter, do_unlink=True)
+            bpy.data.meshes.remove(me)
+
+    def bm(self, cat, col):
+        return self.p(cat, col).bm
+
+    @staticmethod
+    def _round(bm, verts, r, dims, segs=2):
+        edges = list({e for v in verts for e in v.link_edges})
+        bmesh.ops.bevel(bm, geom=edges, offset=min(r, 0.45 * min(dims)), segments=segs, profile=0.5, affect="EDGES", clamp_overlap=True)
+
+    def box(self, cat, col, size, loc, rot=(0, 0, 0), r=0.0, segs=2):
+        """box size (w, h, d) centred at loc, rotated by the game-axis Euler `rot`; r rounds its edges"""
+        bm = self.bm(cat, col)
+        mtx = Matrix.Translation(loc) @ Euler(rot).to_matrix().to_4x4() @ Matrix.Diagonal((*size, 1))
+        ret = bmesh.ops.create_cube(bm, size=1.0, matrix=mtx)
+        if r > 0:
+            self._round(bm, ret["verts"], r, size, segs)
+
+    def cyl(self, cat, col, r, length, loc, axis="y", r2=None, segs=12, rot=None):
+        """cylinder (cone with end radius r2) along a game axis, optionally rotated further by `rot`"""
+        m = _AXIS[axis].to_matrix()
+        if rot is not None:
+            m = Euler(rot).to_matrix() @ m
+        mtx = Matrix.Translation(loc) @ m.to_4x4()
+        bmesh.ops.create_cone(self.bm(cat, col), cap_ends=True, segments=segs, radius1=r, radius2=r if r2 is None else r2, depth=length, matrix=mtx)
+
+    def ball(self, cat, col, r, loc, scale=(1, 1, 1), rot=(0, 0, 0), segs=10, rings=6):
+        mtx = Matrix.Translation(loc) @ Euler(rot).to_matrix().to_4x4() @ Matrix.Diagonal((*scale, 1))
+        bmesh.ops.create_uvsphere(self.bm(cat, col), u_segments=segs, v_segments=rings, radius=r, matrix=mtx)
+
+    def tube(self, cat, col, pts, r, segs=8, r1=None, cap=True):
+        """tube through game-axis points; the radius goes from r to r1 along it"""
+        P = [Vector(q) for q in pts]
+        rings = []
+        for i, c in enumerate(P):
+            d = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized()
+            a = Vector((0, 1, 0)) if abs(d.y) < 0.9 else Vector((1, 0, 0))
+            n = d.cross(a).normalized()
+            b = d.cross(n).normalized()
+            rr = r if r1 is None else r + (r1 - r) * i / (len(P) - 1)
+            rings.append([tuple(c + rr * (math.cos(2 * math.pi * k / segs) * n + math.sin(2 * math.pi * k / segs) * b)) for k in range(segs)])
+        self.p(cat, col).loft(rings, cap=cap)
+
+    def loft(self, cat, col, rings, cap=True):
+        self.p(cat, col).loft(rings, cap=cap)
+
+    def prism(self, cat, col, poly, axis, t0, t1, r=0.0):
+        """flat polygon extruded along a game axis from t0 to t1. poly is in the plane across that
+        axis: axis 'z' -> (x, y), 'x' -> (z, y), 'y' -> (x, z)"""
+        bm = self.bm(cat, col)
+        P = {"z": lambda a, b, t: (a, b, t), "x": lambda a, b, t: (t, b, a), "y": lambda a, b, t: (a, t, b)}[axis]
+        v0 = [bm.verts.new(P(a, b, t0)) for a, b in poly]
+        v1 = [bm.verts.new(P(a, b, t1)) for a, b in poly]
+        bm.faces.new(v1)
+        bm.faces.new(list(reversed(v0)))
+        n = len(poly)
+        for k in range(n):
+            bm.faces.new((v0[k], v0[(k + 1) % n], v1[(k + 1) % n], v1[k]))
+        if r > 0:
+            span = abs(t1 - t0)
+            self._round(bm, v0 + v1, r, (span, span, span))
+
+    def mesh(self, cat, col, me, mtx):
+        """append a Blender mesh (e.g. text_mesh()) transformed by mtx (game axes)"""
+        bm = self.bm(cat, col)
+        tmp = bmesh.new()
+        tmp.from_mesh(me)
+        bmesh.ops.transform(tmp, matrix=mtx, verts=tmp.verts)
+        tmp.verts.index_update()
+        vmap = [bm.verts.new(v.co) for v in tmp.verts]
+        for f in tmp.faces:
+            try:
+                bm.faces.new([vmap[v.index] for v in f.verts])
+            except ValueError:
+                pass
+        tmp.free()
+
+    def build(self, ao=True, ao_distance=0.8, samples=32, ground=False, sharp=35, order=None):
+        """-> {category: joined object}. Glow* categories are not AO-baked (their colour is the light)."""
+        obs = {}
+        for (cat, col), part in self.parts.items():
+            bmesh.ops.transform(part.bm, matrix=_G2B, verts=part.bm.verts)
+            ob = part.build()
+            if (cat, col) in self.cuts:
+                self._apply_cuts(ob, self.cuts[(cat, col)])
+            if os.environ.get("RR_VERBOSE"):
+                print(f"    {ob.name}: {sum(len(p.vertices) - 2 for p in ob.data.polygons)} tris")
+            for poly in ob.data.polygons:
+                poly.use_smooth = True
+            try:
+                ob.data.set_sharp_from_angle(angle=math.radians(sharp))
+            except AttributeError:
+                pass
+            obs[(cat, col)] = ob
+        solid = [o for (cat, _), o in obs.items() if not cat.startswith("Glow")]
+        if ao and solid:
+            bake_ao(solid, distance=ao_distance, samples=samples, ground=ground)
+        for (cat, col), ob in obs.items():
+            c = srgb(col)
+            me = ob.data
+            if "AO" not in me.color_attributes:
+                me.color_attributes.new("AO", "FLOAT_COLOR", "POINT")
+                for dd in me.color_attributes["AO"].data:
+                    dd.color = (1, 1, 1, 1)
+            if cat.startswith("Glow"):
+                for dd in me.color_attributes["AO"].data:
+                    dd.color = (1, 1, 1, 1)
+            me.color_attributes.active_color = me.color_attributes["AO"]
+            for dd in me.color_attributes["AO"].data:
+                a = dd.color
+                dd.color = (a[0] * c[0], a[1] * c[1], a[2] * c[2], 1.0)
+        out = {}
+        cats = order or list(dict.fromkeys(cat for cat, _ in obs))
+        for cat in cats:
+            group = [o for (k, _), o in obs.items() if k == cat]
+            if not group:
+                continue
+            for o in bpy.context.scene.objects:
+                o.select_set(False)
+            for o in group:
+                o.select_set(True)
+            bpy.context.view_layer.objects.active = group[0]
+            if len(group) > 1:
+                bpy.ops.object.join()
+            j = bpy.context.view_layer.objects.active
+            j.name = f"{self.name}_{cat}"
+            j.data.name = j.name
+            out[cat] = j
+        return out
+
+
+def workbench_preview(width=1400, height=800):
+    """Workbench + vertex colours; returns look(path, eye, target, lens) with eye / target in GAME axes"""
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.display.shading.light = "STUDIO"
+    sc.display.shading.color_type = "VERTEX"
+    sc.display.shading.show_cavity = True
+    sc.render.resolution_x, sc.render.resolution_y = width, height
+    cam = bpy.data.objects.get("Camera")
+    if cam is None:
+        cam = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
+        sc.collection.objects.link(cam)
+    sc.camera = cam
+
+    def look(path, eye, target, lens):
+        cam.location = G(*eye)
+        cam.rotation_euler = (Vector(G(*target)) - Vector(G(*eye))).to_track_quat("-Z", "Y").to_euler()
+        cam.data.lens = lens
+        sc.render.filepath = path
+        bpy.ops.render.render(write_still=True)
+
+    return look
+
+
+OUT_DIR =globals().get("OUT_DIR", "C:/Vibecoding/RemixRace/assets/blender")
 os.makedirs(OUT_DIR, exist_ok=True)

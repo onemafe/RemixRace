@@ -123,6 +123,12 @@ export class World {
     return false;
   }
 
+  // street lamps keep out of the lots, except the one at the start lot's merge nose (s = 64): it
+  // stands beyond the exit lane's kerb (GasStation.js) and lights the car onto the road
+  _lampInLot(s, side) {
+    return this.inLot(s, side) && !(s > 60 && s < 70);
+  }
+
   _sky(renderer) {
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -355,7 +361,7 @@ export class World {
     const lampPlace = (i, v, o) => {
       const side = v === 0 ? 1 : -1;
       const s = i * 32 + v * 16;
-      if (this.inLot(s, side) || !this.biomes.at(s).lamps) return false;
+      if (this._lampInLot(s, side) || !this.biomes.at(s).lamps) return false;
       o.position.x = side * (ROAD_HALF + 2.6);
       o.rotation.y = side > 0 ? 0 : Math.PI;
       o.userData.dz = v * 16; // stagger sides
@@ -508,7 +514,7 @@ export class World {
   }
 
   _lots() {
-    this.startLot = makeGasStation(this.mats, PARK_X, this.map);
+    this.startLot = makeGasStation(this.mats, PARK_X, this.map, this.roadMat); // its exit lane is road asphalt
     this.endLot = makeEndLot(this.mats, PARK_X, this.map);
     this.scene.add(this.startLot, this.endLot);
   }
@@ -592,7 +598,7 @@ export class World {
       const on = u.uStLampOn.value[k];
       for (let v = 0; v < 2; v++) {
         const s = i * 32 + v * 16;
-        const ok = !this.inLot(s, v === 0 ? 1 : -1) && this.biomes.at(s).lamps;
+        const ok = !this._lampInLot(s, v === 0 ? 1 : -1) && this.biomes.at(s).lamps;
         on.setComponent(v, ok ? this.dawnOff(s, c.beat) : 0);
       }
     }

@@ -9,9 +9,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bendMaterial } from '../render/bend.js';
-import { glowMat, loadParts, makeTrafficVehicle, partOf, radialTexture } from './Factories.js';
+import { glowMat, groundBanded, loadParts, makeLampParts, makeTrafficVehicle, neon, partOf, radialTexture } from './Factories.js';
 import { mountainGeometry } from './Mountains.js';
-import { hash } from './road.js';
+import { ROAD_HALF, hash } from './road.js';
 import { cssOf, isChannel, themedCanvas } from '../theme.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -78,7 +78,7 @@ function pineGeometry() {
   return mergeGeometries(parts.map((g) => g.toNonIndexed()));
 }
 
-export function makeGasStation(mats, PARK_X, map) {
+export function makeGasStation(mats, PARK_X, map, roadMat = null) {
   const st = new THREE.Group();
   st.name = 'GasStation';
   const X = PARK_X;
@@ -281,9 +281,220 @@ export function makeGasStation(mats, PARK_X, map) {
     truck.add(top);
   }
 
+  // ------------------------------------------------------------------ exit lane
+  // The car leaves the forecourt along an S-curve (Player.js PULL_OUT): it needs an apron of asphalt to
+  // drive on until it is on the road. A merge lane opens wide at the end of the forecourt and narrows
+  // into the road edge; a kerb, paint, reflector posts, lamps and a sign dress it, bushes, pines and
+  // boulders fill the land round it. Road distance s = -local z (the group rides at z = D).
+  const EDGE = ROAD_HALF + 0.6; // outer edge of the road strip (World._ground)
+  const EXIT = { s0: 19, s1: 72, mouth: 11, kerbEnd: 87 }; // taper start / end, mouth width; the parapet starts at the kerb end
+  const outer = (s) => EDGE + EXIT.mouth * (1 - ss(EXIT.s0, EXIT.s1, s));
+  const exit = new THREE.Group();
+  exit.name = 'StationExit';
+  st.add(exit);
+  const _a = new THREE.Vector3();
+  const _b = new THREE.Vector3();
+  // triangles with flat normals, wound so that each faces `want`
+  const surf = () => {
+    const pos = [];
+    const tri = (a, b, c, want) => {
+      _a.subVectors(b, a);
+      _b.subVectors(c, a);
+      const flip = _a.cross(_b).dot(want) < 0;
+      pos.push(...a.toArray(), ...(flip ? c : b).toArray(), ...(flip ? b : c).toArray());
+    };
+    const quad = (a, b, c, d, want) => (tri(a, b, c, want), tri(b, d, c, want));
+    const geo = () => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.computeVertexNormals();
+      return g;
+    };
+    return { quad, geo };
+  };
+  const UP = new THREE.Vector3(0, 1, 0);
+  const V = (x, y, s) => new THREE.Vector3(x, y, -s);
+  // a strip of width w (h > 0: a raised kerb with sides) along a polyline of [x, s] points
+  const strip = (pts, w, y, h = 0) => {
+    const S = surf();
+    const n = (k) => {
+      const [x0, s0] = pts[Math.max(k - 1, 0)];
+      const [x1, s1] = pts[Math.min(k + 1, pts.length - 1)];
+      const l = Math.hypot(x1 - x0, s1 - s0) || 1;
+      return [(s1 - s0) / l, -(x1 - x0) / l]; // left/right normal in (x, s)
+    };
+    for (let k = 0; k < pts.length - 1; k++) {
+      const [na, ma] = n(k);
+      const [nb, mb] = n(k + 1);
+      const [xa, sa] = pts[k];
+      const [xb, sb] = pts[k + 1];
+      const L0 = V(xa - na * w / 2, y + h, sa - ma * w / 2);
+      const R0 = V(xa + na * w / 2, y + h, sa + ma * w / 2);
+      const L1 = V(xb - nb * w / 2, y + h, sb - mb * w / 2);
+      const R1 = V(xb + nb * w / 2, y + h, sb + mb * w / 2);
+      S.quad(L0, R0, L1, R1, UP);
+      if (h > 0) {
+        const side = new THREE.Vector3(na, 0, -ma);
+        const low = (p) => p.clone().setY(y);
+        S.quad(R0, R1, low(R0), low(R1), side);
+        S.quad(L0, L1, low(L0), low(L1), side.clone().negate());
+      }
+    }
+    return S.geo();
+  };
+
+  // asphalt: the road's own material, so the wet streaks and the grain run on without a seam
+  {
+    const S = surf();
+    for (let s = EXIT.s0 - 2; s < EXIT.s1; s += 1) {
+      const t = Math.min(s + 1, EXIT.s1);
+      S.quad(V(EDGE - 0.05, 0.004, s), V(outer(s), 0.004, s), V(EDGE - 0.05, 0.004, t), V(outer(t), 0.004, t), UP);
+    }
+    const apron = new THREE.Mesh(S.geo(), roadMat ?? std({ color: 0x27272f, roughness: 0.78 }));
+    apron.receiveShadow = true;
+    exit.add(apron);
+  }
+  // kerb: along the end of the forecourt, round the apron's outer edge and on along the road edge to
+  // where the parapet begins
+  const kerbMat = std({ color: 0xb8b0a4, roughness: 0.85 });
+  const kerbPts = [[41, 21.15]];
+  for (let s = 21.15; s <= EXIT.s1; s += 1) kerbPts.push([outer(s) + 0.15, s]);
+  kerbPts.push([EDGE + 0.15, EXIT.kerbEnd]);
+  exit.add(new THREE.Mesh(strip(kerbPts, 0.3, 0, 0.16), kerbMat));
+  // paint: solid line inside the outer edge, merge dashes along the road edge, two turn arrows
+  const paint = std({ color: 0xd2cdc2, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const linePts = [];
+  for (let s = 22; s <= EXIT.s1 - 6; s += 1) linePts.push([outer(s) - 0.45, s]);
+  exit.add(new THREE.Mesh(strip(linePts, 0.15, 0.012), paint));
+  {
+    const S = surf();
+    for (let s = 22; s < EXIT.s1 - 4; s += 4) S.quad(V(EDGE - 0.15, 0.012, s), V(EDGE + 0.05, 0.012, s), V(EDGE - 0.15, 0.012, s + 2), V(EDGE + 0.05, 0.012, s + 2), UP);
+    exit.add(new THREE.Mesh(S.geo(), paint));
+  }
+  const arrow = new THREE.Shape();
+  // a straight arrow 4 m long pointing forward, the head bent towards the road
+  arrow.moveTo(-0.15, 0);
+  for (const [x, y] of [[0.15, 0], [0.15, 2.6], [0.55, 2.5], [0, 4], [-0.55, 2.5], [-0.15, 2.6]]) arrow.lineTo(x, y);
+  const arrowGeo = new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2);
+  for (const [s, yaw] of [[25, 0.12], [39, 0.32]]) {
+    const a = new THREE.Mesh(arrowGeo, paint);
+    a.position.set(outer(s) - 4.2, 0.012, -s);
+    a.rotation.y = yaw;
+    exit.add(a);
+  }
+
+  // reflector posts on the kerb: a light runs out along them towards the road on every guitar note
+  const posts = [];
+  for (let s = 24; s <= EXIT.kerbEnd - 2; s += 5.5) if (Math.abs(s - 64) > 2.5) posts.push(s);
+  const postMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.95, 0.12).translate(0, 0.475, 0), std({ color: 0xe8e4dc, roughness: 0.6 }), posts.length);
+  const reflMat = glowMat('reflector', 1);
+  const reflMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.16, 0.14).translate(0, 0.8, 0), reflMat, posts.length);
+  posts.forEach((s, k) => {
+    dm.position.set(outer(s) + 0.6, 0, -s);
+    dm.scale.set(1, 1, 1);
+    dm.rotation.set(0, 0, 0);
+    dm.updateMatrix();
+    postMesh.setMatrixAt(k, dm.matrix);
+    reflMesh.setMatrixAt(k, dm.matrix);
+    reflMesh.setColorAt(k, new THREE.Color(0));
+  });
+  exit.add(postMesh, reflMesh);
+
+  // lamps on the outer side, the arm reaching over the apron, a pool of light under each; one real
+  // light under the first so the car is lit as it passes. (The street lamp at the merge nose is the
+  // road's own, World.lampPlace.)
+  const lp = makeLampParts();
+  const lampHead = glowMat(0xffe0b0, 1.6);
+  const poolMat = groundBanded(glowMat(0xffd2a0, 0.12, { map: radialTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const poolGeo = new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2);
+  const exitLamps = [];
+  for (const s of [32, 49]) {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(lp.pole, mats.pole), new THREE.Mesh(lp.arm, mats.pole), new THREE.Mesh(lp.head, lampHead));
+    const pool = new THREE.Mesh(poolGeo, poolMat);
+    pool.position.set(-2.2, 0.03, 0);
+    g.add(pool);
+    g.position.set(outer(s) + 1.9, 0, -s);
+    exit.add(g);
+    exitLamps.push(g);
+  }
+  const exitLight = new THREE.PointLight(0xffd2a0, 9, 22, 2);
+  exitLight.position.set(outer(32) - 0.3, 7.2, -32);
+  exit.add(exitLight);
+  loadParts('roadside.glb').then((parts) => {
+    const pole = partOf(parts, 'Lamp_Pole');
+    const lens = partOf(parts, 'Lamp_Head');
+    if (!pole || !lens) return;
+    const poleMat = bendMaterial(new THREE.MeshStandardMaterial({ color: 0x5a5c6a, vertexColors: !!pole.geometry.attributes.color, metalness: 0.5, roughness: 0.45 }));
+    const lensGeo = lens.geometry.clone();
+    lensGeo.deleteAttribute('color');
+    for (const g of exitLamps) {
+      const [p, arm, head] = g.children;
+      Object.assign(p, { geometry: pole.geometry, material: poleMat });
+      arm.visible = false;
+      head.geometry = lensGeo;
+    }
+  });
+
+  // sign by the apron, turned half towards the road: wakes up just after OPEN
+  const exitSignTex = signTexture([['THANK YOU', 120, 118, 'accent'], ['DRIVE SAFE', 300, 92, 'second', 700]], 1024, 420);
+  const exitSignMat = bendMaterial(new THREE.MeshBasicMaterial({ map: exitSignTex, color: new THREE.Color(0, 0, 0) }));
+  const exitSign = new THREE.Group();
+  for (const dx of [-1.5, 1.5]) box(dark, 0.14, 2.6, 0.14, dx, 1.3, 0, exitSign);
+  box(dark, 3.6, 1.6, 0.2, 0, 2.9, 0, exitSign);
+  const exitFace = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.4), exitSignMat);
+  exitFace.position.set(0, 2.9, 0.11);
+  exitSign.add(exitFace);
+  exitSign.position.set(outer(37) + 4.2, 0, -37);
+  exitSign.rotation.y = -0.75;
+  exit.add(exitSign);
+
+  // bushes along the kerb, boulders at the nose and among the trees, pines filling the land behind
+  const bushSpots = [];
+  for (let s = 22.5; s < EXIT.kerbEnd + 4; s += 2.1) {
+    const k = bushSpots.length;
+    if (hash(k, 81) < 0.3) continue;
+    if ([32, 49, 64].some((ls) => Math.abs(s - ls) < 2.5) || Math.abs(s - 37) < 3.5) continue; // lamps, sign
+    bushSpots.push([outer(s) + 1.4 + hash(k, 82) * 2.6, s, 0.6 + hash(k, 83) * 0.7]);
+  }
+  const bushes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1).scale(1, 0.7, 1).translate(0, 0.45, 0), std({ color: 0x1f3a34, roughness: 0.9 }), bushSpots.length);
+  bushSpots.forEach(([x, s, sc], k) => {
+    dm.position.set(x, 0, -s);
+    dm.scale.set(sc * (0.9 + hash(k, 84) * 0.5), sc, sc * (0.9 + hash(k, 85) * 0.5));
+    dm.rotation.set(0, hash(k, 86) * 6, 0);
+    dm.updateMatrix();
+    bushes.setMatrixAt(k, dm.matrix);
+  });
+  exit.add(bushes);
+  const rockSpots = [[12.6, 79, 1.1], [14.2, 83, 0.7], [13.0, 86.5, 0.55], [26, 46, 1.4], [33, 30, 1.0], [31, 70, 1.8], [44, 58, 1.3], [24, 96, 1.2], [38, 112, 1.6]];
+  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.6).translate(0, 0.3, 0), std({ color: 0x5a5560, roughness: 0.95 }), rockSpots.length);
+  rockSpots.forEach(([x, s, sc], k) => {
+    dm.position.set(x, -0.1 * sc, -s);
+    dm.scale.set(sc * 1.3, sc * 0.8, sc);
+    dm.rotation.set(0, hash(k, 87) * 6, 0);
+    dm.updateMatrix();
+    rocks.setMatrixAt(k, dm.matrix);
+  });
+  exit.add(rocks);
+  loadParts('firstpart.glb').then((parts) => {
+    const rock = partOf(parts, 'Rock_Stone'); // a unit boulder (LocationProps rocks)
+    if (rock) Object.assign(rocks, { geometry: rock.geometry, material: std({ color: 0x5a5560, roughness: 0.95, vertexColors: !!rock.geometry.attributes.color }) });
+  });
+  const exitPines = [];
+  for (let i = 0; i < 260 && exitPines.length < 60; i++) {
+    const s = 24 + hash(i, 91) * 150;
+    const near = outer(Math.min(s, EXIT.s1)) + 6;
+    const x = near + hash(i, 92) ** 1.4 * 60;
+    if (Math.hypot(x - (outer(37) + 4.2), s - 37) < 6) continue; // the sign
+    if (s < 30 && x < 44) continue; // keep the forecourt corner open
+    exitPines.push([x, -s, 0.75 + hash(i, 93) * 0.9]);
+  }
+  // flat and small pieces only take shadows (World skips meshes marked noShadow)
+  for (const o of [...exit.children.filter((c) => c.isMesh), bushes, rocks]) Object.assign(o.userData, { noShadow: true }), (o.receiveShadow = true);
+
   // ------------------------------------------------------------------ backdrop: pines + peaks
   const pineMat = std({ color: 0x14202a, roughness: 0.95, flatShading: true });
-  const pines = [];
+  const pines = [...exitPines];
   for (let i = 0; i < 140 && pines.length < 70; i++) {
     const across = hash(i, 1) < 0.4;
     const x = across ? -17 - hash(i, 2) * 30 : X + 22 + hash(i, 2) * 40;
@@ -445,6 +656,21 @@ export function makeGasStation(mats, PARK_X, map) {
     pylonMat.color.setScalar(0.5 + 1.1 * tubeOn(beat, sched.open + 0.5));
     // truck marker lights
     setGlowK(amber, 2.2 * tubeOn(beat, sched.truck));
+
+    // exit: the sign, and a light running out along the reflector posts on every guitar note
+    exitSignMat.color.setScalar(1.6 * tubeOn(beat, sched.open + 1));
+    const reflOn = tubeOn(beat, sched.contour);
+    for (let k = 0; k < posts.length; k++) {
+      const at = beat - k * 0.07;
+      let last = -1e9;
+      for (const b of G) {
+        if (b > at) break;
+        last = b;
+      }
+      col.setScalar(reflOn * (0.7 + 2.6 * Math.exp(-(at - last) * 5)));
+      reflMesh.setColorAt(k, col);
+    }
+    reflMesh.instanceColor.needsUpdate = true;
 
     // moths: little loops round each light
     let n = 0;

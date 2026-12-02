@@ -101,7 +101,8 @@ export class Mountains {
             const valley = side > 0 && b.right.kind === 'valley';
             const h = (far ? 110 : 55) + hash(i, 210 + gk + v) * (far ? 120 : 60);
             const w = h * (1.3 + hash(i, 220 + gk + v) * 0.8);
-            const inner = valley ? 160 : far ? 120 : ROAD_HALF + 28;
+            // (the near peaks on the right keep clear of the gas station's exit and its pines)
+            const inner = valley ? 160 : far ? 120 : ROAD_HALF + 28 + (side > 0 && s < 260 ? 50 : 0);
             o.position.set(side * (inner + w * 0.45 + hash(i, 230 + v) * 40), valley ? -70 : -6, 0);
             o.scale.set(w, h + (valley ? 70 : 6), w * (0.7 + hash(i, 240 + v) * 0.5));
             o.rotation.y = hash(i, 250 + v) * 6.28;

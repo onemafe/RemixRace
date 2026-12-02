@@ -288,11 +288,11 @@ export class Vignettes {
     if (this.splash.instanceColor) this.splash.instanceColor.needsUpdate = true;
 
     // ---------------------------------------------------------------- coast yacht
-    const ys = this.yachtS + 14 * (t - this.yachtT);
+    const ys = this.yachtS + 30 * (t - this.yachtT); // cruising our way: it stays in view for a while
     const yrel = ys - D;
     this.yacht.visible = D > this.coast.s0 - 500 && D < this.coast.s1 && yrel > -120 && yrel < 600;
     if (this.yacht.visible) {
-      this.yacht.position.set(-118, -1.4 + Math.sin(t * 1.3) * 0.15, -yrel);
+      this.yacht.position.set(-36, -1.4 + Math.sin(t * 1.3) * 0.15, -yrel); // right off the beach (water from 32 m)
       this.yacht.rotation.set(0, -0.05, Math.sin(t * 0.9) * 0.02);
       danceLights(this.yachtLights, beat, c.hat);
     }

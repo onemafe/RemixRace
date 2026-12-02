@@ -508,13 +508,14 @@ class Hull:
     def body(self, kit, cat, col, segs=32):
         kit.loft(cat, col, [[self.pt(s, 2 * math.pi * j / segs) for j in range(segs)] for s in self.st], cap=True)
 
-    def patch(self, kit, cat, col, z0, z1, th0, th1, off=0.025, inner=-0.03, nth=8):
+    def patch(self, kit, cat, col, z0, z1, th0, th1, off=0.025, inner=-0.03, nth=8, step=0.3):
         """a thin shell on the surface over z0..z1 and angles th0..th1 (degrees): windows, stripes,
-        seams. Follows the loft's own stations so it never sinks under the surface."""
+        seams. Follows the loft's own stations (plus extra rings at most `step` apart) so it never
+        sinks under the surface."""
         zs = sorted({z0, z1} | {q[0] for q in self.st if z0 < q[0] < z1})
         fine = [zs[0]]
         for za, zb in zip(zs, zs[1:]):
-            n = max(1, int(math.ceil((zb - za) / 0.3)))
+            n = max(1, int(math.ceil((zb - za) / step)))
             fine += [za + (zb - za) * (i + 1) / n for i in range(n)]
         rings = []
         for z in fine:

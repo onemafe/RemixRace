@@ -295,9 +295,12 @@ _G2B = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))  # game
 _AXIS = {"x": Euler((0, math.pi / 2, 0)), "y": Euler((-math.pi / 2, 0, 0)), "z": Euler((0, 0, 0))}
 
 
-def text_mesh(body, size=1.0, extrude=0.02, align="CENTER"):
-    """a Blender mesh of `body` written in the x-y plane (facing +z), centred on the origin"""
+def text_mesh(body, size=1.0, extrude=0.02, align="CENTER", res=None):
+    """a Blender mesh of `body` written in the x-y plane (facing +z), centred on the origin; res = curve
+    resolution (lower = fewer triangles, for lettering seen from afar)"""
     cu = bpy.data.curves.new("rr_text", "FONT")
+    if res is not None:
+        cu.resolution_u = res
     cu.body = body
     cu.size = size
     cu.extrude = extrude

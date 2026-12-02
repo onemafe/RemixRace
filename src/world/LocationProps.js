@@ -68,6 +68,42 @@ export function makeTowerMaterial() {
   return mat;
 }
 
+// ---------- house window panes: each pane carries its own random number in its vertex colour (R, G;
+// tools/blender/build_downtown.py). Lit or dark per pane and per house (instance), warm or the theme's
+// tint; the lit ones breathe with the kick (uWin) and a few flash on the off-beat hats (uHat) - the
+// same uniforms as the tower windows.
+export function makeHouseWindowMaterial(towerMat) {
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide });
+  const u = towerMat.userData.uniforms;
+  mat.userData.uniforms = { uWin: u.uWin, uHat: u.uHat, uWinAlt: u.uWinAlt, uWarm: { value: ch.window } };
+  mat.onBeforeCompile = (sh) => {
+    patchBend(sh);
+    Object.assign(sh.uniforms, mat.userData.uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nflat varying float vId;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvId = float(gl_InstanceID);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uWin, uHat;
+        uniform vec3 uWinAlt, uWarm;
+        flat varying float vId;`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `float h = fract(vColor.r * 13.37 + vColor.g * 7.11 + vId * 0.6180339);
+        float lit = step(0.5, h);
+        vec3 wc = mix(uWarm, uWinAlt, step(0.82, fract(vColor.g * 5.3 + vId * 0.37)));
+        float flash = step(0.93, h) * uHat * 1.4;
+        vec3 dark = vec3(0.07, 0.065, 0.09);
+        diffuseColor.rgb = mix(dark, wc * (0.85 * uWin + flash), lit);`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'house-windows';
+  return mat;
+}
+
 export function createLocationProps(world) {
   const { biomes, mats } = world;
   const at = (s) => biomes.at(s);
@@ -211,12 +247,22 @@ export function createLocationProps(world) {
     place: (i) => at(i * 6).tunnel === true,
   });
 
-  // --- downtown towers: two rows per side ---
+  // --- downtown: a street of 5-9 storey town houses (tools/blender/build_downtown.py ->
+  // downtown.glb, four types, 23 m along the road, fronts at ROAD_HALF + 7), and a lower skyline
+  // behind them. Until the houses load, the old blocking towers stand in for the near rows.
+  const town = { ready: false };
+  const HOUSE_SPACING = 24;
+  const HOUSE_TYPES = ['HouseA', 'HouseB', 'HouseC', 'HouseD'];
+  const houseAt = (i, v) => {
+    if (!at(i * HOUSE_SPACING).buildings || hash(i, 301 + v) < 0.06) return null; // now and then a gap
+    return HOUSE_TYPES[Math.floor(hash(i, 300 + v) * HOUSE_TYPES.length)];
+  };
   const towerDims = (i, v) => {
     const far = v >= 2;
     const w = 12 + hash(i, 80 + v) * 14;
     const d = 14 + hash(i, 81 + v) * 14;
-    const h = far ? 70 + hash(i, 82 + v) ** 2 * 150 : 22 + hash(i, 83 + v) ** 2 * 110;
+    // far row: a skyline of taller blocks just behind the street (no more glass skyscrapers)
+    const h = far ? 30 + hash(i, 82 + v) ** 2 * 22 : 22 + hash(i, 83 + v) ** 2 * 110;
     const inner = ROAD_HALF + 7 + (far ? 34 : hash(i, 84 + v) * 4);
     return { w, d, h, inner, skip: hash(i, 85 + v) < (far ? 0.25 : 0.12) };
   };
@@ -228,6 +274,7 @@ export function createLocationProps(world) {
     variants: 4,
     place: (i, v, o) => {
       if (!at(i * 26).buildings) return false;
+      if (town.ready && v < 2) return false; // the houses have taken the street
       const T = towerDims(i, v);
       if (T.skip) return false;
       const side = v % 2 === 0 ? 1 : -1;
@@ -236,7 +283,7 @@ export function createLocationProps(world) {
       return true;
     },
   });
-  // vertical neon signs on the road-facing corner of near towers: pink on the kick, cyan on the hats
+  // blocking only: vertical neon tubes on the near towers (pink on the kick, the theme's white on the hats)
   rows.signs = new PropRow({
     parts: [new THREE.BoxGeometry(0.6, 1, 0.6).translate(0, 0.5, 0)],
     materials: [glowMat(0xffffff, 1)],
@@ -245,7 +292,7 @@ export function createLocationProps(world) {
     variants: 2,
     brightMeshes: [0],
     place: (i, v, o) => {
-      if (!at(i * 26).buildings) return false;
+      if (town.ready || !at(i * 26).buildings) return false;
       const T = towerDims(i, v);
       if (T.skip || hash(i, 90 + v) < 0.35) return false;
       const side = v === 0 ? 1 : -1;
@@ -260,6 +307,62 @@ export function createLocationProps(world) {
   const pink = ch.accent;
   const cyan = ch.second;
   rows.signs.colorOf = (i, v) => (hash(i, 93 + v) < 0.5 ? pink : cyan);
+
+  // the houses: per type a row with walls / windows / shop windows / shop names (accent, on the kick)
+  // and a row with the blade signs and marquee bulbs (the theme's white, on the hats)
+  const houseWin = makeHouseWindowMaterial(towerMat);
+  const shopMat = glowMat('window', 1.2);
+  const signMat = glowMat('accent', 2.4);
+  const sign2Mat = glowMat('second', 1.6);
+  const empty = () => new THREE.BufferGeometry();
+  const housePlace = (type) => (i, v, o) => {
+    if (!town.ready || houseAt(i, v) !== type) return false;
+    const side = v === 0 ? 1 : -1;
+    o.position.x = side * (ROAD_HALF + 7 + 7);
+    if (side < 0) o.rotation.y = Math.PI; // modelled with the front to -x
+    return true;
+  };
+  const houseRows = {};
+  for (const type of HOUSE_TYPES) {
+    const main = new PropRow({
+      parts: [empty(), empty(), empty(), empty()],
+      materials: [mats.paint, houseWin, shopMat, signMat],
+      max: 2 * 12,
+      spacing: HOUSE_SPACING,
+      variants: 2,
+      brightMeshes: [3],
+      place: housePlace(type),
+      bright: (s, i, v, c) => 0.8 + c.pulse * 0.9,
+    });
+    const blade = new PropRow({
+      parts: [empty()],
+      materials: [sign2Mat],
+      max: 2 * 12,
+      spacing: HOUSE_SPACING,
+      variants: 2,
+      brightMeshes: [0],
+      place: housePlace(type),
+      bright: (s, i, v, c) => 0.7 + c.hat * 1.3 + hash(i, 310 + v) * 0.3,
+    });
+    rows[`house${type}`] = main;
+    rows[`blade${type}`] = blade;
+    houseRows[type] = { main, blade };
+  }
+  loadParts('downtown.glb').then((parts) => {
+    let ok = true;
+    for (const type of HOUSE_TYPES) {
+      const { main, blade } = houseRows[type];
+      ['Paint', 'Win', 'GlowShop', 'GlowSign'].forEach((m, k) => {
+        const p = partOf(parts, `${type}_${m}`);
+        if (!p) return void (k < 2 && (ok = false));
+        main.meshes[k].geometry = p.geometry;
+        if (k === 0) main.meshes[k].material = p.material;
+      });
+      const b = partOf(parts, `${type}_GlowSign2`);
+      if (b) blade.meshes[0].geometry = b.geometry;
+    }
+    town.ready = ok;
+  });
 
   // --- cliff: banks of cloud drifting across the road (we are up in the clouds) ---
   // Soft sprites: transparent bottom edge (no hard line where they meet the asphalt) and they

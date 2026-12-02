@@ -283,6 +283,72 @@ for name, floors, wall, trim, plinth, seed, extra in TYPES:
     k = house(name, floors, wall, trim, plinth, seed, extra)
     built[name] = k.build(ao=True, ao_distance=1.2, samples=16, ground=True, order=["Paint", "Win", "GlowShop", "GlowSign", "GlowSign2"])
 
+# ================================================================ street furniture (right-hand pavement;
+# the game turns the left-hand ones round). Origins on the ground.
+#   TrafficLight_*  a mast-arm signal: pole on the kerb (origin), the arm reaching 6 m over the lanes
+#                   (-x), a three-lamp head facing both ways; _GlowGo = the green lamps (the game: on
+#                   steady, a little brighter on the kick); red / amber are dark glass
+#   BusStop_*       shelter 4.4 m long (z), facing the road (-x): canopy, glass back, bench, a lit ad
+#                   panel (_GlowAd, window channel), the stop sign on a post (_GlowSign, accent)
+#   Kiosk_*         a little flower / newspaper kiosk: striped roof, lit window (_GlowAd), name (_GlowSign)
+MATS.update({
+    "GlowGo": mat("Glow_TownGo", 0x40FF90, emit=True),
+    "GlowAd": mat("Glow_TownAd", 0xFFE2B8, emit=True),
+})
+tl = Kit("TrafficLight", MATS, coll)
+tl.cyl(P, 0x3A3D46, 0.16, 0.5, (0, 0.25, 0), segs=10)
+tl.cyl(P, 0x4A4E58, 0.11, 6.6, (0, 3.55, 0), r2=0.09, segs=10)
+tl.tube(P, 0x4A4E58, [(0, 6.4, 0), (-2.0, 6.5, 0), (-6.2, 6.55, 0)], 0.08, segs=8)
+tl.tube(P, 0x4A4E58, [(0, 5.3, 0), (-1.6, 6.45, 0)], 0.05, segs=6)  # strut
+for hx in (-3.4, -6.0):
+    tl.box(P, 0x24262C, (0.5, 1.45, 0.42), (hx, 5.75, 0), r=0.05)
+    for y, col in ((6.2, 0x5A1418), (5.75, 0x5A4414)):
+        for s in (-1, 1):
+            tl.cyl(P, col, 0.15, 0.04, (hx, y, s * 0.215), axis="z", segs=10)
+            tl.box(P, 0x24262C, (0.36, 0.05, 0.16), (hx, y + 0.19, s * 0.27))  # visors
+    for s in (-1, 1):
+        tl.cyl("GlowGo", 0xFFFFFF, 0.15, 0.04, (hx, 5.3, s * 0.215), axis="z", segs=10)
+        tl.box(P, 0x24262C, (0.36, 0.05, 0.16), (hx, 5.49, s * 0.27))
+    tl.box(P, 0x4A4E58, (0.08, 0.3, 0.08), (hx, 6.5, 0))
+tl.box(P, 0xF2EDE4, (0.06, 0.4, 1.3), (-0.12, 4.2, 0.0))  # street name plate
+tl.box(P, 0x2F5A4A, (0.07, 0.34, 1.24), (-0.14, 4.2, 0.0))
+tl.box(P, 0x24262C, (0.3, 0.55, 0.25), (-0.2, 2.6, 0), r=0.04)  # push-button box / pedestrian signal
+traffic = tl.build(ao=True, ao_distance=0.6, samples=16, ground=True)
+
+bs = Kit("BusStop", MATS, coll)
+for z in (-2.1, 2.1):
+    bs.box(P, 0x4A4E58, (0.1, 2.6, 0.1), (0.6, 1.3, z))
+    bs.box(P, 0x4A4E58, (0.1, 2.6, 0.1), (-0.6, 1.3, z))
+bs.box(P, 0x3E7A5E, (1.9, 0.14, 4.7), (-0.05, 2.65, 0), r=0.05)  # canopy (painted green)
+bs.box(P, 0xF2EDE4, (1.95, 0.06, 4.75), (-0.05, 2.75, 0))
+bs.box(P, 0x9FB0B8, (0.04, 1.9, 3.9), (0.62, 1.45, 0))  # glass back (pale)
+bs.box(P, 0x8A6440, (0.45, 0.08, 2.6), (0.3, 0.5, -0.4))  # bench
+for z in (-1.5, 0.7):
+    bs.box(P, 0x4A4E58, (0.06, 0.5, 0.06), (0.3, 0.25, z))
+bs.box(P, 0x2C2D35, (0.2, 2.1, 1.3), (0.55, 1.4, 1.75), r=0.03)  # ad box at the end
+bs.box("GlowAd", 0xFFFFFF, (0.02, 1.8, 1.05), (0.44, 1.45, 1.75))
+bs.cyl(P, 0x4A4E58, 0.05, 3.1, (-0.75, 1.55, -2.6), segs=6)  # stop sign post
+bs.box(P, 0x2C2D35, (0.08, 0.6, 0.6), (-0.75, 3.0, -2.6), r=0.03)
+for s in (-1, 1):
+    me = text_mesh("А", size=0.4, extrude=0.0, res=3)
+    bs.mesh("GlowSign", 0xFFFFFF, me, Matrix.Translation((-0.75, 3.0, -2.6 + s * 0.05)) @ Euler((0, 0 if s > 0 else math.pi, 0)).to_matrix().to_4x4())
+busstop = bs.build(ao=True, ao_distance=0.6, samples=16, ground=True)
+
+kk = Kit("Kiosk", MATS, coll)
+kk.box(P, 0xEDE2CC, (2.4, 2.4, 2.6), (0, 1.2, 0), r=0.05)
+kk.box(P, 0x8A6440, (2.5, 0.3, 2.7), (0, 0.15, 0))
+for i in range(6):  # striped roof
+    za, zb = -1.5 + i * 0.5, -1.0 + i * 0.5
+    kk.prism(P, 0xFF6FAE if i % 2 else 0xF6EFE6, [(-1.6, 2.4), (1.4, 2.4), (1.2, 3.1), (-1.4, 3.1)], "z", za, zb)
+kk.box("GlowAd", 0xFFFFFF, (0.04, 1.0, 1.9), (-1.22, 1.45, 0))  # serving window, lit
+kk.box(P, 0x8A6440, (0.5, 0.08, 2.1), (-1.45, 0.92, 0))  # counter
+for dz in (-0.7, 0.0, 0.7):  # buckets of flowers
+    kk.cyl(P, 0x6E717B, 0.18, 0.35, (-1.55, 0.18, dz), segs=8)
+    kk.ball(P, rnd.choice([0xFF6FAE, 0xFFD166, 0xF6EFE6, 0xC8283C]), 0.26, (-1.55, 0.5, dz), segs=6, rings=4)
+kk.box(P, 0x2C2D35, (0.1, 0.42, 2.2), (-1.42, 2.65, 0))
+sign_text(kk, "GlowSign", "ЦВЕТЫ", 0.32, -1.38, 2.65, 0.0)
+kiosk = kk.build(ao=True, ao_distance=0.6, samples=16, ground=True)
+
 tris = export(coll, os.path.join(OUT_DIR, "downtown.glb"))
 for o in coll.objects:
     print(f"  {o.name}: {sum(len(p.vertices) - 2 for p in o.data.polygons)} tris")
@@ -299,4 +365,11 @@ if PREVIEW:
     look(f"{PREVIEW}_street.png", (-22, 6, 16), (-6, 10, -30), 32)  # from the road, as we drive in
     look(f"{PREVIEW}_front.png", (-40, 14, -36), (-7, 12, -36), 30)
     look(f"{PREVIEW}_shops.png", (-12, 3, 4), (-7, 3, -8), 35)
+    for objs in built.values():
+        for o in objs.values():
+            o.hide_render = True
+    for i, objs in enumerate((traffic, busstop, kiosk)):
+        for o in objs.values():
+            o.location = G(-1.0, 0, -i * 7.0)
+    look(f"{PREVIEW}_street_props.png", (-9, 4, 9), (-3, 2.5, -7), 35)
 print(f"downtown: ~{tris} tris")

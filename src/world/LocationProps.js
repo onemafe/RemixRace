@@ -348,6 +348,50 @@ export function createLocationProps(world) {
     rows[`blade${type}`] = blade;
     houseRows[type] = { main, blade };
   }
+  // street furniture on the pavements between the road and the shop fronts (left side turned round):
+  // mast-arm traffic lights (green on, a touch brighter on the kick), bus stops and flower kiosks
+  // with lit windows and names
+  const goMat = glowMat(0x40ff90, 1.6);
+  const street = {
+    TrafficLight: { spacing: 130, dz: 0, x: ROAD_HALF + 0.9, glow: { GlowGo: goMat }, bright: 'GlowGo' },
+    BusStop: { spacing: 170, dz: 64, x: ROAD_HALF + 4.6, glow: { GlowAd: shopMat, GlowSign: signMat }, bright: null },
+    Kiosk: { spacing: 110, dz: 33, x: ROAD_HALF + 4.3, glow: { GlowAd: shopMat, GlowSign: signMat }, bright: null },
+  };
+  const streetRows = {};
+  for (const [name, st] of Object.entries(street)) {
+    const glowNames = Object.keys(st.glow);
+    const row = new PropRow({
+      parts: [empty(), ...glowNames.map(() => empty())],
+      materials: [mats.paint, ...glowNames.map((g) => st.glow[g])],
+      max: 8,
+      spacing: st.spacing,
+      variants: 1,
+      brightMeshes: st.bright ? [1 + glowNames.indexOf(st.bright)] : [],
+      place: (i, v, o) => {
+        if (!town.ready || !at(i * st.spacing + st.dz).buildings) return false;
+        const side = (name === 'TrafficLight' ? i % 2 === 0 : hash(i, 320 + name.length) < 0.5) ? 1 : -1;
+        o.position.x = side * st.x;
+        if (side < 0) o.rotation.y = Math.PI;
+        o.userData.dz = st.dz;
+        return true;
+      },
+      bright: st.bright ? (s, i, v, c) => 1 + c.pulse * 0.4 : null,
+    });
+    rows[`street${name}`] = row;
+    streetRows[name] = { row, glowNames };
+  }
+  loadParts('downtown.glb').then((parts) => {
+    for (const [name, { row, glowNames }] of Object.entries(streetRows)) {
+      const body = partOf(parts, `${name}_Paint`);
+      if (!body) continue;
+      row.meshes[0].geometry = body.geometry;
+      row.meshes[0].material = body.material;
+      glowNames.forEach((g, k) => {
+        const p = partOf(parts, `${name}_${g}`);
+        if (p) row.meshes[k + 1].geometry = p.geometry;
+      });
+    }
+  });
   loadParts('downtown.glb').then((parts) => {
     let ok = true;
     for (const type of HOUSE_TYPES) {

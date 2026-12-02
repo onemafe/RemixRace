@@ -267,11 +267,15 @@ export class Fireworks {
     this.bursts = beats.map((b, k) => {
       const t = map.timeAtBeat(b);
       const side = hash(k, 505) < 0.5 ? -1 : 1;
-      const roof = 35 + hash(k, 506) * 60; // launched from a rooftop beside the road
+      // launched from a rooftop beside the road: the town houses (fronts 16 m out, 17-29 m tall) or
+      // the taller blocks behind them (from 50 m out, 30-52 m)
+      const back = hash(k, 507) < 0.4;
+      const x = side * (back ? 52 + hash(k, 501) * 16 : 18 + hash(k, 501) * 10);
+      const roof = back ? 32 + hash(k, 506) * 18 : 19 + hash(k, 506) * 9;
       return {
         t,
         s: map.distanceAt(t) + 120 + hash(k, 500) * 220,
-        x: side * (28 + hash(k, 501) * 40),
+        x,
         roof,
         y: roof + 30 + hash(k, 502) * 35,
         speed: 20 + hash(k, 503) * 10,

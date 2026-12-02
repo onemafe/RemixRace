@@ -13,6 +13,7 @@ import { skyFogUniforms } from './bend.js';
 import { glowUniforms } from '../world/LampGlow.js';
 import { skyLook } from '../world/Clouds.js';
 import { wetUniforms } from '../world/RoadMaterial.js';
+import { groundBandUniforms } from '../world/Factories.js';
 import { ch, themed } from '../theme.js';
 
 export const look = {
@@ -33,6 +34,10 @@ export const look = {
   contact: 0.45,
   contactHeight: 0.7,
   rim: 0.35, // rim light on silhouettes, theme colour
+  // light in pieces (cel look): all the light on a point snapped to flat levels
+  bands: 1, // 0 smooth .. 1 flat levels
+  bandStep: 0.6, // stops between levels (smaller = more levels)
+  bandSoft: 0.04, // edge softness (fraction of a level)
   // ---- palette
   // base colours darker than the floor are lifted to it (hue kept), then a little more saturated, so
   // the night reads as colour, not as black. Metals are left alone; the road opts out (ST_NO_LIFT).
@@ -61,6 +66,10 @@ export const look = {
   wetRipple: 0.5, // wobble of the streak edges (ripples on the water)
   wetPatchy: 0.85, // patches: 0 = evenly wet, 1 = reflections only in the wet patches
   wetPatchSize: 1, // size of the wet patches (x)
+  // light and shade painted on the ground (glow pools under cars and lamps, contact shadows, the
+  // reflection streaks): flat levels with a crisp edge instead of a smooth blur
+  groundBands: 3, // levels (0 = smooth)
+  groundBandSoft: 0.05, // edge softness (fraction of a level)
   // ---- glossy surfaces (car paint, glass, chrome)
   paintSpec: 0.8, // crisp toon highlight instead of the physical one
   paintSpecGain: 3,
@@ -103,6 +112,7 @@ export function applyLook(sunUp = 0, { bloom, grade } = {}) {
   u.uStLampLook.value.set(L.lampBand, L.lampSpec, L.lampShadow, L.lampCone);
   u.uStAlbedo.value.set(L.albedoFloor, L.albedoSat, L.albedoLift, L.bakedAO);
   u.uStPaint.value.set(L.paintSpec, L.paintSpecGain, L.paintSky, L.paintHorizon);
+  u.uStBands.value.set(L.bands, L.bandStep, L.bandSoft, 0);
 
   skyFogUniforms.uFogLayers.value.set(L.fogLayers, L.fogLayerCount);
   glowUniforms.uHalo.value.set(L.haloSize, L.haloGain);
@@ -110,7 +120,8 @@ export function applyLook(sunUp = 0, { bloom, grade } = {}) {
   skyLook.uPaint.value = L.cloudPaint;
   skyLook.uEdgeGlow.value = L.cloudEdge;
   wetUniforms.uWetRefl.value.set(L.wetGain, L.wetStretch, L.wetWidth, L.wetRipple);
-  wetUniforms.uWetPatch.value.set(L.wetPatchy, L.wetPatchSize);
+  wetUniforms.uWetPatch.value.set(L.wetPatchy, L.wetPatchSize, Math.round(L.groundBands), L.groundBandSoft);
+  groundBandUniforms.uGroundBands.value.set(Math.round(L.groundBands), L.groundBandSoft);
 
   if (bloom) {
     bloom.strength = L.bloom;

@@ -52,6 +52,31 @@ onTheme(() => {
   }
 });
 
+// Light and shade painted on the ground (glow pools under cars and lamps, the soft contact shadows):
+// their texture falls off in flat steps with a crisp (one-pixel soft) edge instead of a smooth blur, the
+// same cel look as the light on everything else (render/stylize.js bands). Light in the air (halos,
+// beams, smoke) stays soft. Levels: render/look.js groundBands (0 = smooth).
+export const groundBandUniforms = { uGroundBands: { value: new THREE.Vector2(3, 0.04) } }; // levels, edge softness
+const GROUND_BANDS = /* glsl */ `
+#include <map_fragment>
+if ( uGroundBands.x > 0.5 ) {
+  float base = max( opacity, 1e-4 );
+  float y = diffuseColor.a / base * uGroundBands.x; // the texture's own falloff, not the fade
+  float sw = min( max( uGroundBands.y, 0.75 * fwidth( y ) ), 0.5 );
+  diffuseColor.a = ( floor( y ) + smoothstep( 0.5 - sw, 0.5 + sw, fract( y ) ) ) / uGroundBands.x * base;
+}
+`;
+export function groundBanded(material) {
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (sh, r) => {
+    prev?.call(material, sh, r);
+    Object.assign(sh.uniforms, groundBandUniforms);
+    sh.fragmentShader = 'uniform vec2 uGroundBands;\n' + sh.fragmentShader.replace('#include <map_fragment>', GROUND_BANDS);
+  };
+  material.customProgramCacheKey = () => 'groundBands';
+  return material;
+}
+
 // Glow materials that music drives (see BeatFX / World).
 export const neon = {};
 
@@ -95,7 +120,7 @@ export function shadowTexture() {
   return _shadow;
 }
 export function makeShadowMaterial(opacity = 0.75) {
-  return bendMaterial(new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, opacity, depthWrite: false, color: 0xffffff }));
+  return groundBanded(bendMaterial(new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, opacity, depthWrite: false, color: 0xffffff })));
 }
 
 // soft radial texture used for glow pools / halos
@@ -359,12 +384,14 @@ function underglowTexture() {
 // Glow pool on the asphalt around the player car (driven by the kick). Not parented to the car, so
 // it stays flat on the road when the car rolls (main.js copies the car's yaw).
 export function makeGlowPool() {
-  neon.pool = glowMat('accent', 0.3, {
-    map: underglowTexture(),
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
+  neon.pool = groundBanded(
+    glowMat('accent', 0.3, {
+      map: underglowTexture(),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
   const pool = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 6.6).rotateX(-Math.PI / 2), neon.pool);
   pool.position.y = 0.04;
   pool.name = 'CarGlowPool';

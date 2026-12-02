@@ -14,7 +14,7 @@
 // Position along the road is a function of song position; only the on-air state is stateful.
 import * as THREE from 'three';
 import { bendMaterial, BEND_GLSL, bendUniforms } from '../render/bend.js';
-import { glowMat, loadParts, partsGroup, radialTexture } from '../world/Factories.js';
+import { glowMat, loadParts, partsGroup, radialTexture, groundBanded } from '../world/Factories.js';
 import { laneX } from '../world/road.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
@@ -156,7 +156,7 @@ export class HeliChase {
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 3.2, 1, 16, 1, true).translate(0, -0.5, 0), beamMaterial());
     beam.position.copy(lamp.position);
     root.add(beam);
-    const spot = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), additive(new THREE.Color(0.9, 0.95, 1.1)));
+    const spot = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), groundBanded(additive(new THREE.Color(0.9, 0.95, 1.1))));
     spot.renderOrder = 2;
 
     for (const o of [root, spot]) o.visible = false;

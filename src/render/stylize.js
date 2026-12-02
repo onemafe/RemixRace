@@ -21,6 +21,9 @@
 //   palette  : too-dark base colours are lifted to a floor (night reads as colour, not as black);
 //              vertex colours = piece colour (rgb) + baked AO (alpha), AO kept only as much as wanted
 //   contact  : vertical faces darken towards the road level (one fake contact shadow for everything)
+//   bands    : light in pieces: the total diffuse light of a point (moon, lamps, ambient together) is
+//              snapped to flat levels a fixed number of stops apart, like cel painting. Only the light
+//              is banded, never the colours or the glow; band edges stay one pixel soft (no stairs)
 //   rim      : a soft rim on silhouettes in the theme colour (not on floors or roofs)
 //
 // The uniforms are shared by every material; render/look.js fills them from the knobs every frame.
@@ -42,6 +45,7 @@ export const lookUniforms = {
   uStLampOn: { value: Array.from({ length: LAMP_N }, () => new THREE.Vector2()) }, // per lamp: row 0, row 1
   uStAlbedo: { value: new THREE.Vector4(0.03, 1.15, 1, 0) }, // floor (linear luminance), saturation, amount, baked AO kept
   uStPaint: { value: new THREE.Vector4(0.8, 3, 0.7, 1.5) }, // glossy: toon highlight amount, its gain, sky-band reflection amount, horizon line brightness
+  uStBands: { value: new THREE.Vector4(1, 0.6, 0.04, 0) }, // light bands: amount, step (stops), edge softness (in bands)
 };
 
 // soft round(x * n) / n: plateaus with soft steps between them (also used by the painted clouds)
@@ -54,7 +58,7 @@ float softSteps( float x, float n, float soft ) {
 
 // ---------- GLSL ----------
 const PARS = /* glsl */ `
-uniform vec4 uStToon, uStShade, uStAmb, uStLampP, uStLampShape, uStLampLook, uStAlbedo, uStPaint;
+uniform vec4 uStToon, uStShade, uStAmb, uStLampP, uStLampShape, uStLampLook, uStAlbedo, uStPaint, uStBands;
 uniform vec3 uStRim, uStLampCol;
 uniform vec2 uStLampOn[ ${LAMP_N} ];
 ${CLOUD_GLSL}
@@ -170,6 +174,20 @@ const AFTER_LIGHTS = /* glsl */ `
     vec3 occ = mix( vec3( 1.0 ), cTint * ( 1.0 - cs ), step( 0.0001, cs ) );
     reflectedLight.directDiffuse *= occ;
     reflectedLight.indirectDiffuse *= occ;
+  }
+
+  // light in pieces: the light level (diffuse light / albedo, so the colour doesn't matter), in log2,
+  // snapped to bands uStBands.y stops apart; applied as a ratio, so hue and colour stay
+  {
+    const vec3 LUMA = vec3( 0.2126, 0.7152, 0.0722 );
+    float al = max( dot( material.diffuseContribution, LUMA ), 1e-4 );
+    float E = max( dot( reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, LUMA ) / al, 1e-6 );
+    float y = log2( E ) / uStBands.y;
+    float sw = min( max( uStBands.z, 0.75 * fwidth( y ) ), 0.5 ); // never sharper than a pixel
+    float q = floor( y ) + smoothstep( 0.5 - sw, 0.5 + sw, fract( y ) );
+    float k = exp2( ( q - y ) * uStBands.y * uStBands.x );
+    reflectedLight.directDiffuse *= k;
+    reflectedLight.indirectDiffuse *= k;
   }
 
   // rim on silhouettes (walls, cars, trunks; not floors or roofs)

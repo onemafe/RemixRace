@@ -2,7 +2,7 @@
 // and the tunnel portals. All are PropRows placed by road distance, enabled per biome.
 import * as THREE from 'three';
 import { patchBend, bendMaterial } from '../render/bend.js';
-import { glowMat, loadParts, neon, partOf, partsGroup, radialTexture } from './Factories.js';
+import { glowMat, loadParts, neon, partOf, partsGroup, radialTexture, groundBanded } from './Factories.js';
 import { ROAD_HALF, PropRow, hash } from './road.js';
 import { ch } from '../theme.js';
 
@@ -205,7 +205,7 @@ export function createLocationProps(world) {
   // light pools on the asphalt under each ceiling lamp
   rows.tunnelPools = new PropRow({
     parts: [new THREE.PlaneGeometry(9, 5).rotateX(-Math.PI / 2).translate(0, 0.04, 0)],
-    materials: [glowMat(0xffa040, 0.12, { map: radialTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })],
+    materials: [groundBanded(glowMat(0xffa040, 0.12, { map: radialTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))],
     max: 90,
     spacing: 6,
     place: (i) => at(i * 6).tunnel === true,

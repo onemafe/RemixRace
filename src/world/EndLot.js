@@ -7,7 +7,7 @@
 // Local origin: z = 0 is our stall (s = end distance), x is world x (road centre = 0, lot on the right).
 import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
-import { glowMat, loadModel, loadParts, makeLampParts, makePalmParts, makeParkedCar, makeTrafficVehicle, partOf, radialTexture } from './Factories.js';
+import { glowMat, loadModel, loadParts, makeLampParts, makePalmParts, makeParkedCar, makeTrafficVehicle, partOf, radialTexture, groundBanded } from './Factories.js';
 import { PALETTE } from './palette.js';
 import { makePier } from './Pier.js';
 import { hash } from './road.js';
@@ -326,7 +326,7 @@ export function makeEndLot(mats, PARK_X, map) {
   const poolGeo = new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2);
   const addLamp = (x, z, reachRight, tall = true) => {
     const head = glowMat(0xffe0b0, 1.6);
-    const pool = glowMat(0xffd2a0, 0.12, { map: radialTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const pool = groundBanded(glowMat(0xffd2a0, 0.12, { map: radialTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     const g = new THREE.Group();
     if (tall) {
       g.add(new THREE.Mesh(lp.pole, mats.pole), new THREE.Mesh(lp.arm, mats.pole), new THREE.Mesh(lp.head, head));

@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bendMaterial } from '../render/bend.js';
-import { glowMat, loadParts, partOf, radialTexture } from '../world/Factories.js';
+import { glowMat, loadParts, partOf, radialTexture, groundBanded } from '../world/Factories.js';
 
 export const SPECIAL = {
   // self: own speed as a fraction of ours at the meeting beat (traffic is 0.5)
@@ -284,7 +284,7 @@ export function buildSpecialModels(scene, max = 8) {
   out.cones = mk(coneGeo, coneMat, false, nCones);
   out.rings = mk(ringGeo, glowMat(0xffffff, 1), false, nCones);
   // light pools on the road: a runway glow leading into each ramp, an underglow under the party car
-  const poolMat = bendMaterial(new THREE.MeshBasicMaterial({ map: radialTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const poolMat = groundBanded(bendMaterial(new THREE.MeshBasicMaterial({ map: radialTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
   out.pool = mk(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), poolMat, false, max * 2);
   out.pool.renderOrder = 1;
   return out;

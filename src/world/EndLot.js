@@ -7,9 +7,11 @@
 // Local origin: z = 0 is our stall (s = end distance), x is world x (road centre = 0, lot on the right).
 import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
-import { glowMat, loadModel, makeLampParts, makePalmParts, makeParkedCar, radialTexture } from './Factories.js';
+import { glowMat, loadModel, makeLampParts, makePalmParts, makeParkedCar, makeTrafficVehicle, radialTexture } from './Factories.js';
 import { PALETTE } from './palette.js';
+import { makePier } from './Pier.js';
 import { hash } from './road.js';
+import { col, css } from '../look.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
@@ -65,7 +67,7 @@ function facadeTextures(cols, floors, wall, seed) {
       ga.fillRect(x, y + 44, 40, 8); // sill
       const lit = hash(k + r * 31, Math.floor(seed) & 1023) < 0.32;
       if (lit) {
-        ge.fillStyle = hash(k, r + 7) < 0.5 ? '#ffd9a8' : '#ffc2d8';
+        ge.fillStyle = hash(k, r + 7) < 0.5 ? '#ffd9a8' : css('#ffc2d8');
         ge.fillRect(x + 2, y + 2, 36, 40);
       }
     }
@@ -127,9 +129,11 @@ export function makeEndLot(mats, PARK_X, map) {
   for (let k = 0; k <= 4; k++) box(stopMat, 1.6, 0.14, 0.25, PARK_X + k * 3.6, 0.07, -2.7);
 
   // parked cars: the pink car in the stall to our right + two others further along
-  for (const k of [3, 4]) {
-    const c = makeParkedCar(mats);
+  // (real models in ordinary paint, sedans nose-in like us, the van backed in)
+  for (const [k, prefix, color, rot] of [[3, 'Sedan', 0x81b0c8, 0], [4, 'Van', 0xf2d0a4, Math.PI]]) {
+    const c = makeTrafficVehicle(prefix, color, { tail: 0.08 });
     c.position.set(PARK_X + k * 3.6, 0, 0);
+    c.rotation.y = rot;
     lot.add(c);
   }
   const pink = makeParkedCar(mats, PALETTE.neonPink);
@@ -175,8 +179,8 @@ export function makeEndLot(mats, PARK_X, map) {
   box(std({ color: 0x8a8790, roughness: 0.9 }), D0.w + 4, 0.14, 2.6, D0.x, 0.07, front + 1.3);
   // rooftop sign
   const signTex = neonText([
-    ['Sunrise', 120, 150, '#ff4fa3'],
-    ['DINER', 290, 140, '#5ee7ff', '900 150px "Segoe UI", system-ui, sans-serif'],
+    ['Sunrise', 120, 150, css('#ff4fa3')],
+    ['DINER', 290, 140, css('#5ee7ff'), '900 150px "Segoe UI", system-ui, sans-serif'],
   ], 1024, 400);
   const signMat = bendMaterial(new THREE.MeshBasicMaterial({ map: signTex, transparent: true, depthWrite: false, color: new THREE.Color(2, 2, 2) }));
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(10, 3.9), signMat);
@@ -185,7 +189,7 @@ export function makeEndLot(mats, PARK_X, map) {
   for (const dx of [-3.5, 3.5]) box(roof, 0.15, 2.2, 0.15, fx(1 + dx), D0.h + 1.2, front - 1.6);
   // pole sign by the road, readable on the way in
   const poleTex = neonText([
-    ['DINER', 110, 120, '#ff4fa3', '900 120px "Segoe UI", system-ui, sans-serif'],
+    ['DINER', 110, 120, css('#ff4fa3'), '900 120px "Segoe UI", system-ui, sans-serif'],
     ['open 24h', 250, 90, '#ffd27a'],
   ], 512, 340);
   const poleMat = bendMaterial(new THREE.MeshBasicMaterial({ map: poleTex, transparent: true, depthWrite: false, color: new THREE.Color(2, 2, 2) }));
@@ -201,15 +205,17 @@ export function makeEndLot(mats, PARK_X, map) {
 
   // ------------------------------------------------------------------ palms in the lot
   const pp = makePalmParts();
-  // (none between the stalls and the final crane camera, which rises to z ≈ 24 behind us)
-  const palmSpots = [[11.6, 36], [11.6, -14], [44, 30], [46, 4], [45, -22], [19.6, -15], [46, -36], [11.6, -48],
-    [11.6, 64], [11.6, 92], [11.6, 120], [45, 58], [45, 86], [45, 114]];
+  // (none between the stalls and the final crane camera, which rises to z ≈ 24 behind us, and none
+  // along the lot edge at z 28..98: that's where we turn in from the road, from whichever lane)
+  const palmSpots = [[11.6, -14], [44, 30], [46, 4], [45, -22], [19.6, -15], [46, -36], [11.6, -48],
+    [11.6, 120], [45, 58], [45, 86], [45, 114]];
   // palms along the side street behind the lot
   for (let z = 132, k = 0; z > -270; z -= 21 + hash(k, 70) * 8, k++) palmSpots.push([58.5 + hash(k, 71) * 1.5, z]);
   // (the town below adds its palms to palmSpots before they're instanced)
   // ------------------------------------------------------------------ parked cars along the approach
-  for (const k of [1, 3, 8, 12, 13]) {
-    const c = makeParkedCar(mats);
+  const APPROACH = [[1, 'Sedan', 0xe8e4dc], [3, 'Sedan', 0x9b2335], [8, 'Van', 0x6f8f72], [12, 'Sedan', 0x3b3f58], [13, 'Sedan', 0xd9a441]];
+  for (const [k, prefix, color] of APPROACH) {
+    const c = makeTrafficVehicle(prefix, color, { tail: 0.08 });
     c.position.set(41.5, 0, 53 + k * 3.6);
     c.rotation.y = -Math.PI / 2; // nose to the side street
     lot.add(c);
@@ -244,7 +250,7 @@ export function makeEndLot(mats, PARK_X, map) {
   };
   [
     [68, 40, 14, 60, 7.5, 0xf2bccb, 2, 0x5ec8c0], // motel
-    [65.5, -8, 10, 16, 4.6, 0xf2d27a, 1, 0xff6fae], // surf shop
+    [65.5, -8, 10, 16, 4.6, 0xf2d27a, 1, col(0xff6fae)], // surf shop
     [72, -46, 18, 30, 16, 0xf0ece4, 4, 0x5ec8c0], // deco apartments
     [64.5, -80, 8, 10, 4.2, 0x8fd3c4, 1], // taco stand
     [76, -122, 20, 40, 22, 0xf6cbb0, 6, 0xf0ece4], // apartments
@@ -278,7 +284,7 @@ export function makeEndLot(mats, PARK_X, map) {
   }
 
   // motel sign by the street
-  const motelTex = neonText([['MOTEL', 170, 150, '#5ee7ff', '900 150px "Segoe UI", system-ui, sans-serif'], ['vacancy', 330, 90, '#ff4fa3']], 512, 420);
+  const motelTex = neonText([['MOTEL', 170, 150, css('#5ee7ff'), '900 150px "Segoe UI", system-ui, sans-serif'], ['vacancy', 330, 90, css('#ff4fa3')]], 512, 420);
   const motelMat = bendMaterial(new THREE.MeshBasicMaterial({ map: motelTex, transparent: true, depthWrite: false, color: new THREE.Color(2, 2, 2) }));
   box(roof, 0.35, 10, 0.35, 59.5, 5, 74);
   box(roof, 0.3, 4.2, 5.2, 59.5, 10.5, 74);
@@ -334,7 +340,7 @@ export function makeEndLot(mats, PARK_X, map) {
     lot.add(g);
     lamps.push({ mats: [head, pool], k: [1.6, 0.12], s: map.endDistance - z });
   };
-  for (const z of [106, 78, 50, 22, -6, -34]) addLamp(11.2, z, true);
+  for (const z of [106, 22, -6, -34]) addLamp(11.2, z, true); // (gap at the turn-in, see palmSpots)
   for (const z of [20, -30]) addLamp(47, z, false);
 
   // ------------------------------------------------------------------ beach (left of the road)
@@ -348,7 +354,7 @@ export function makeEndLot(mats, PARK_X, map) {
     box(wood, 0.1, 0.5, 1.8, BW.x + 0.9, 1.0, z);
   }
   // surfboard rack on the boardwalk
-  const boardCols = [0xff6fae, 0x5ee7ff, 0xffd27a, 0xf3f0ea, 0x9a6bff];
+  const boardCols = [col(0xff6fae), col(0x5ee7ff), 0xffd27a, 0xf3f0ea, col(0x9a6bff)];
   box(wood, 0.15, 1.2, 3.4, BW.x - 0.2, 0.9, -24);
   boardCols.forEach((c, k) => {
     const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 1.7, 4, 10).scale(1, 1, 0.18), std({ color: c, roughness: 0.4 }));
@@ -361,8 +367,8 @@ export function makeEndLot(mats, PARK_X, map) {
   const white = std({ color: 0xf0ece4, roughness: 0.7 });
   for (const [dx, dz] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]]) box(white, 0.16, 2.6, 0.16, dx, 1.3, dz, tower);
   box(white, 2.4, 0.15, 2.4, 0, 2.6, 0, tower);
-  box(std({ color: 0x5ee7ff, roughness: 0.6 }), 2.0, 1.4, 2.0, 0, 3.35, 0, tower);
-  box(std({ color: 0xff6fae, roughness: 0.6 }), 2.6, 0.18, 2.6, 0, 4.15, 0, tower);
+  box(std({ color: col(0x5ee7ff), roughness: 0.6 }), 2.0, 1.4, 2.0, 0, 3.35, 0, tower);
+  box(std({ color: col(0xff6fae), roughness: 0.6 }), 2.6, 0.18, 2.6, 0, 4.15, 0, tower);
   box(white, 0.12, 2.2, 3.2, 1.6, 1.2, 0, tower).rotation.z = 0.6; // ramp
   box(std({ color: 0xe0303a, roughness: 0.6 }), 0.04, 0.9, 0.6, 0, 5.1, 0, tower); // flag
   box(white, 0.05, 1.4, 0.05, 0, 4.6, -0.3, tower);
@@ -381,12 +387,20 @@ export function makeEndLot(mats, PARK_X, map) {
   ball.position.set(-24.4, 0.11, -41.6);
   lot.add(ball);
 
+  // ------------------------------------------------------------------ the pier with the Ferris wheel
+  const pier = makePier();
+  lot.add(pier.group);
+
   // ------------------------------------------------------------------ gulls
   const gullMat = bendMaterial(new THREE.MeshBasicMaterial({ color: 0x3a2e3a }));
   const gulls = [];
-  for (let k = 0; k < 9; k++) {
+  // flocks spread over the whole final view: over the beach ahead, out over the sea by the pier, above
+  // the town on the right and far ahead over the road (centre x, y, z; birds)
+  const FLOCKS = [[-10, 22, -100, 7], [-70, 26, -170, 6], [55, 34, -60, 5], [8, 40, -260, 6], [-35, 18, -30, 4]];
+  let k = 0;
+  for (const [fx, fy, fz, n] of FLOCKS) for (let j = 0; j < n; j++, k++) {
     const gull = makeGull(gullMat);
-    gull.userData.c = new THREE.Vector3(-20 + hash(k, 50) * 30, 16 + hash(k, 51) * 14, -70 - hash(k, 52) * 60);
+    gull.userData.c = new THREE.Vector3(fx - 12 + hash(k, 50) * 24, fy - 5 + hash(k, 51) * 10, fz - 20 + hash(k, 52) * 40);
     gull.userData.r = 8 + hash(k, 53) * 16;
     gull.userData.w = (0.18 + hash(k, 54) * 0.15) * (hash(k, 55) < 0.5 ? -1 : 1);
     gull.userData.ph = hash(k, 56) * 6.28;
@@ -414,6 +428,7 @@ export function makeEndLot(mats, PARK_X, map) {
     dinerL.intensity = 10 * (0.4 + 0.6 * fade);
     for (const m of town) m.emissiveIntensity = 0.9 * fade;
     motelMat.color.setScalar(k);
+    pier.update(t, beat, fade);
     // gulls: slow circles, flapping in bursts, gliding in between
     for (const g of gulls) {
       const u = g.userData;

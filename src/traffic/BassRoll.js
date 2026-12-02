@@ -10,6 +10,7 @@ import { bendMaterial } from '../render/bend.js';
 import { glowMat } from '../world/Factories.js';
 import { laneX, AHEAD, BEHIND } from '../world/road.js';
 import { APPEAR, SHOT } from './PinkCompanion.js';
+import { col } from '../look.js';
 
 // pitch class -> lane: the root (C#) runs down the middle, the riff swings around it
 const PC_LANE = { 1: 2, 3: 1, 4: 1, 5: 1, 6: 3, 7: 3, 8: 0, 9: 0, 10: 4, 11: 4, 0: 4, 2: 2 };
@@ -90,8 +91,8 @@ export class BassRoll {
     this._e = new THREE.Euler();
     this._s = new THREE.Vector3();
     this._c = new THREE.Color();
-    this._pink = new THREE.Color(0xff4fa3);
-    this._soft = new THREE.Color(0xff9ccf);
+    this._pink = new THREE.Color(col(0xff4fa3));
+    this._soft = new THREE.Color(col(0xff9ccf));
     this._white = new THREE.Color(0xfff2f8);
   }
 
@@ -123,7 +124,7 @@ export class BassRoll {
     for (const r of this.rings) r.visible = false;
   }
 
-  update(t, D, playerX, dt, beat) {
+  update(t, D, playerX, dt, beat, playerY = 0) {
     const ts = this.map.st(t); // edit time: a short-edit cut is not a seek
     if (Math.abs(ts - this._lastT) > 0.4) this._resync(D);
     this._lastT = ts;
@@ -142,7 +143,7 @@ export class BassRoll {
 
       // catch / miss
       if (this.state[i] === 0) {
-        if (Math.abs(rel) < CAR_HALF_L && Math.abs(playerX - it.x) < CATCH_X) {
+        if (Math.abs(rel) < CAR_HALF_L && Math.abs(playerX - it.x) < CATCH_X && playerY < 2.2) {
           this.state[i] = 1;
           this.tCaught[i] = t;
           this._lastCatch = t;

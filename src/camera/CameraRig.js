@@ -1,24 +1,25 @@
 // Camera, as a function of song position (so it is seek-safe), with three shots:
 //   intro  : 3/4 front view of the parked car, orbits round to the chase position as the car pulls out
 //   chase  : behind and above, lags softly behind lateral moves, no roll, lens widens with speed
-//   ending : once parked, a slow crane up and back over the two cars
+//   ending : once parked, a slow crane straight up and back over our car
 import * as THREE from 'three';
 import { MAX_SPEED, KICK_IN } from '../core/TrackMap.js';
-import { SHOT } from '../traffic/PinkCompanion.js';
+import { SHOT, ORBIT } from '../traffic/PinkCompanion.js';
 import { elev } from '../render/bend.js';
 
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 
-const HOLD = [0, 16]; // beats: slow arc + push-in on the parked car
+const HOLD = [0, 6]; // beats: slow arc + push-in on the parked car
 // beats: orbit from front to chase as the car pulls out; it lands behind the car exactly on the first
 // kick, as the letterbox snaps open and the player gets control
-const INTRO = [16, KICK_IN];
+const INTRO = [6, KICK_IN]; // a long, slow swing round (58 beats)
 const HOLD_OVERLAP = 10; // beats the hold drift keeps easing out into the orbit
 const ORBIT_FROM = -2.35; // radians around the car (0 = straight behind)
 const CRANE_AFTER_STOP = [4, 60]; // beats after the car stops: final crane
-const ARRIVE = [100, 10]; // metres before the stop: the chase camera slides right to frame the pink car
-const ARRIVE_CAM_X = 2.6; // camera x relative to our car once arrived (pink car is one stall, 3.6 m, right)
-const PAIR_MID = 1.8; // look-at point: between us and the pink car
+// the end lot: the pink car is parked one stall (3.6 m) to our right. While we pull into our stall the
+// camera eases over to the right, so the shot ends centred on the two cars side by side.
+const PAIR_SHIFT = 1.8; // m: halfway to her stall
+const PAIR_EASE = [90, 8]; // metres before the stop: start / end of the move
 
 export class CameraRig {
   constructor(camera, player, map) {
@@ -35,7 +36,7 @@ export class CameraRig {
   // how much the chase camera follows the car sideways: more while manoeuvring in the lots
   _follow(D) {
     const end = this.map.endDistance;
-    return 0.9 - 0.3 * ss(40, 150, D) + 0.3 * ss(end - 160, end - 60, D);
+    return 0.9 - 0.3 * ss(40, 150, D) + 0.4 * ss(end - 160, end - 60, D); // 1 = straight behind in the end lot
   }
 
   update(dt, beat, D, speed, pulse) {
@@ -43,13 +44,13 @@ export class CameraRig {
     const p = this.player;
 
     // --- chase pose (stateful smoothing on x only) ---
-    // while we pull into the end lot, the camera eases out to the right of our car and aims between
-    // the two stalls, so the parked pink car comes into frame before we stop (distance-driven)
+    // (in the end lot _follow is 1: the camera stays straight behind our car, then slides right to
+    // frame both cars: see PAIR_SHIFT)
     const follow = this._follow(D);
     const end = this.map.endDistance;
-    const arrive = ss(end - ARRIVE[0], end - ARRIVE[1], D);
-    const camX = THREE.MathUtils.lerp(p.x * follow, p.x + ARRIVE_CAM_X, arrive);
-    const lookX = THREE.MathUtils.lerp(p.x * follow, p.x + PAIR_MID, arrive);
+    const pair = PAIR_SHIFT * ss(end - PAIR_EASE[0], end - PAIR_EASE[1], D);
+    const camX = p.x * follow + pair;
+    const lookX = p.x * follow + pair;
     if (dt === 0 || Math.abs(D - (this._lastD ?? D)) > 50) {
       // paused / seek: snap, no drift
       this.chase.x = camX;
@@ -74,7 +75,7 @@ export class CameraRig {
       const r = 12 - 2.5 * hk - 1.3 * k;
       const h = 1.1 + 0.15 * hk + 1.85 * k;
       this._orbit.set(p.x + Math.sin(th) * r, h, Math.cos(th) * r);
-      const w = ss(0.55, 1, k); // last part of the move lands exactly on the chase pose
+      const w = ss(0.72, 1, k); // last part of the move lands exactly on the chase pose
       this._pos.lerpVectors(this._orbit, this._pos, w);
       const lookW = ss(0.25, 1, k);
       this._look.set(
@@ -94,7 +95,8 @@ export class CameraRig {
         const mx = (p.x + pc.x) / 2;
         const mz = pc.car.position.z / 2;
         const side = Math.sign(pc.x - p.x) || 1;
-        const th = THREE.MathUtils.lerp(0.55, 2.25, ss(SHOT[0], SHOT[1], beat));
+        // the swing round to her front three-quarter (for the wink), then a slow drift on
+        const th = THREE.MathUtils.lerp(0.55, 2.25, ss(ORBIT[0], ORBIT[1], beat)) + 0.3 * ss(ORBIT[1] - 2, SHOT[1] + 1, beat);
         const R = 9.5;
         this._orbit.set(mx + side * Math.sin(th) * R, 1.7, mz + Math.cos(th) * R);
         this._pos.lerp(this._orbit, w);
@@ -107,18 +109,22 @@ export class CameraRig {
     const stop = this.map.stopBeat;
     const c = ss(stop + CRANE_AFTER_STOP[0], stop + CRANE_AFTER_STOP[1], beat);
     if (c > 0) {
-      // the chase camera already framed the pair on the way in; now a slow, high crane up and back,
-      // centring on the pair as it rises, that reveals the beach road, the power lines and the sunrise
-      const mid = p.x + PAIR_MID;
-      this._pos.x += (mid - this._pos.x) * c;
-      this._look.x += (mid - this._look.x) * c;
-      this._pos.y += c * 13;
-      this._pos.z += c * 16;
-      // aim between the cars and the horizon: the two cars stay in the lower third
-      this._look.y += c * 0.5;
-      this._look.z = THREE.MathUtils.lerp(this._look.z, -17, c);
+      // a slow crane straight up and back over our car that reveals the beach road, the pier with its
+      // Ferris wheel out on the sea and the sunrise ahead. It stays fairly low and lifts its aim to
+      // the horizon, so the two cars sit in the lower third and the wheel in the upper left.
+      this._pos.x += (p.x + pair - this._pos.x) * c;
+      this._look.x += (p.x + pair - this._look.x) * c;
+      this._pos.y += c * 7;
+      this._pos.z += c * 30;
+      this._look.y = THREE.MathUtils.lerp(this._look.y, 4.5, c);
+      this._look.z = THREE.MathUtils.lerp(this._look.z, -70, c);
       fov = THREE.MathUtils.lerp(fov, 50, c);
     }
+
+    // jumps and rides on top of trucks: the camera rises with the car (a little less, so the car
+    // visibly lifts in the frame)
+    this._pos.y += (p.y ?? 0) * 0.7;
+    this._look.y += (p.y ?? 0) * 0.8;
 
     // on the bridge hump the camera and its target ride the deck, so the view pitches with the road
     this._pos.y += elev.rel(this._pos.z, this._pos.x);

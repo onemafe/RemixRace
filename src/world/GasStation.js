@@ -12,6 +12,7 @@ import { bendMaterial } from '../render/bend.js';
 import { glowMat, makeTrafficVehicle, radialTexture } from './Factories.js';
 import { mountainGeometry } from './Mountains.js';
 import { hash } from './road.js';
+import { css } from '../look.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
@@ -155,7 +156,7 @@ export function makeGasStation(mats, PARK_X, map) {
   box(shelf, 0.6, 1.0, 2.2, front + 0.9, 0.5, 7.8); // counter
   const fridge = glowMat(0x9fe8ff, 0.7);
   box(fridge, 0.06, 1.6, 2.0, front + 3.4, 1.2, 4.7);
-  const signTex = signTexture([['24/7  CAFE', 128, 150, '#ff5fa8']], 1024, 256);
+  const signTex = signTexture([['24/7  CAFE', 128, 150, css('#ff5fa8')]], 1024, 256);
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.75), bendMaterial(new THREE.MeshBasicMaterial({ map: signTex, color: new THREE.Color(2, 2, 2) })));
   sign.position.set(front - 0.05, 3.7, 4.7);
   sign.rotation.y = -Math.PI / 2;
@@ -174,7 +175,7 @@ export function makeGasStation(mats, PARK_X, map) {
     box(glowMat(col, 1.4), 0.04, 1.3, 0.8, front - 0.87, 1.15, dz);
     box(glowMat(0xffffff, 0.9), 0.04, 0.12, 0.8, front - 0.87, 1.88, dz);
   }
-  const iceTex = signTexture([['ICE', 128, 150, '#8fd8ff']], 512, 256, '#e8eef6');
+  const iceTex = signTexture([['ICE', 128, 150, css('#8fd8ff')]], 512, 256, '#e8eef6');
   box(std({ color: 0xe8eef6, roughness: 0.4 }), 0.85, 1.15, 1.8, front - 0.5, 0.58, 10.0);
   const ice = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.6), bendMaterial(new THREE.MeshBasicMaterial({ map: iceTex, color: new THREE.Color(1.3, 1.3, 1.3) })));
   ice.position.set(front - 0.94, 0.75, 10.0);
@@ -197,7 +198,7 @@ export function makeGasStation(mats, PARK_X, map) {
     ['FUEL', 70, 70, '#ffffff'],
     ['92   58.90', 190, 62, '#ffcf5a', 700],
     ['95   63.40', 290, 62, '#ffcf5a', 700],
-    ['DT   67.10', 390, 62, '#7fe3ff', 700],
+    ['DT   67.10', 390, 62, css('#7fe3ff'), 700],
   ], 512, 460);
   box(white, 0.4, 7, 0.4, X - 4.5, 3.5, 16);
   const pylonMat = bendMaterial(new THREE.MeshBasicMaterial({ map: pylonTex, color: new THREE.Color(0.5, 0.5, 0.5) }));

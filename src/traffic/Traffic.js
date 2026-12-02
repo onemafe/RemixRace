@@ -5,6 +5,9 @@
 //   convoy  : three vehicles in one lane, one per beat, hazards blinking on the off-beat hats
 //   zigzag  : one car per beat in alternating lanes (slalom)
 //   single  : a lone car (the calm break)
+// Ramps and show cars (SpecialCars.js): car carriers to ride on, tow trucks and road-works mounds to
+// jump from, a convertible full of speakers. All optional: from behind, a ramp is a way up, not a
+// crash. Vehicles have a height profile, so we can ride on anything we land on, roofs included.
 // Dance: in drop 2 and the peak, on every bar downbeat all non-row vehicles shift one lane together
 // (right, back, left, back) so the whole traffic sways with the bars.
 // The bass line is painted on the road (BassRoll); traffic never sits on it, so following the bass
@@ -15,6 +18,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bendMaterial } from '../render/bend.js';
 import { glowMat, makeShadowMaterial } from '../world/Factories.js';
 import { LANES, laneX, AHEAD, BEHIND, hash } from '../world/road.js';
+import { SPECIAL, surfaceAt, buildSpecialModels, PARTY_CONES } from './SpecialCars.js';
+import { WARM, col } from '../look.js';
 
 const CAR_HALF_W = 0.95;
 const CAR_HALF_L = 2.2;
@@ -28,7 +33,36 @@ const TYPES = {
   car: { L: 4.3, w: 2.0, h: 1.45 },
   van: { L: 6.2, w: 2.1, h: 2.1 },
   truck: { L: 12, w: 2.4, h: 2.7 },
+  ...SPECIAL,
 };
+// special vehicles by meeting beat (bars 72-88 and 103-107 are cut in the short edit and drop out)
+const SPECIALS = [
+  // ramps (mound / tow / carrier) every 3-4 bars, a party car now and then in between; none in the
+  // tunnel's ceiling, while the pink car is with us (212-248) or in the build-up into drop 2
+  [76, 'mound'], // groove: the serpentine
+  [92, 'tow'],
+  [108, 'mound'],
+  [122, 'party'], // in the tunnel (with its echo)
+  [140, 'tow'], // drop 1 along the coast
+  [152, 'mound'],
+  [162, 'party'],
+  [172, 'carrier'],
+  [186, 'tow'],
+  [200, 'carrier'], // the break: up the bridge hump
+  [207, 'party'],
+  [266, 'carrier'], // drop 2 downtown
+  [280, 'mound'],
+  [296, 'tow'],
+  [308, 'party'],
+  [320, 'carrier'],
+  [336, 'mound'],
+  [348, 'party'],
+  [360, 'tow'], // the peak
+  [374, 'mound'],
+  [397, 'tow'], // outro
+  [405, 'party'],
+];
+const BODY_SPECIAL = { carrier: new THREE.Color(0xe4e6f0), tow: new THREE.Color(0xf2c14e), mound: new THREE.Color(1, 1, 1), party: new THREE.Color(WARM ? 0xb3262f : 0x22c7c0) }; // warm: cherry red
 
 const DANCE = [0, 1, 0, -1];
 const DANCE_SECTIONS = new Set(['drop2', 'peak']);
@@ -36,13 +70,38 @@ const DANCERS = new Set(['zig', 'calm', 'hazard']); // rows and single-manoeuvre
 const MIN_LEAD = 3; // beats: no lane change closer than this before we reach the vehicle
 const reflect = (v) => (v < 0 ? -v : v > LANES - 1 ? 2 * (LANES - 1) - v : v);
 
+// Road distance of a vehicle's rear at edit time ts (D = our distance then). Before we reach it, it
+// drives at its own constant speed; from the meeting on it keeps a fixed fraction of OUR speed, so
+// when we slow down (into the bridge, the outro) it slows down too and never catches up with us again.
+export function vehicleS(v, ts, D) {
+  return ts <= v.tbs ? v.sMeet + v.vSelf * (ts - v.tbs) : v.sMeet + v.fAfter * (D - v.dMeet);
+}
+
+// Own speed before the meeting: a fraction of ours at the meeting beat, but never so fast that it
+// would have come up from behind us on the way (we were slower a while ago, e.g. on the bridge):
+// over every stretch before the meeting our average speed stays above its own.
+function selfSpeed(map, tb, f) {
+  const e0 = map.S(map.beatAt(tb)); // edit beat of the meeting
+  const ts0 = map.st(tb);
+  const D0 = map.distanceAt(tb);
+  let v = map.speedAt(tb) * f;
+  for (let k = 1; k <= 50; k++) {
+    const e = e0 - k;
+    if (e < 0) break;
+    const t = map.timeAtBeat(map.unS(e));
+    v = Math.min(v, (0.9 * (D0 - map.distanceAt(t))) / (ts0 - map.st(t)));
+  }
+  return Math.max(0, v);
+}
+
 // Each vehicle gets a precomputed list of lane changes. Rules:
 //   - nothing changes lane in the last MIN_LEAD beats before we reach it (no cutting in front of us)
 //   - the lane it ends up in when we reach it must be off the bass line; moves that would end there
 //     are dropped (the car simply stays where it was)
-function buildVehicles(map, roll) {
+//   - `avoid(lane, beat)` keeps more lanes clear the same way (the helicopter's beam in its show)
+export function buildVehicles(map, roll, avoid = () => false) {
   const V = [];
-  const free = (lane, beat) => lane >= 0 && lane < LANES && !roll.busy(lane, beat);
+  const free = (lane, beat) => lane >= 0 && lane < LANES && !roll.busy(lane, beat) && !avoid(lane, beat);
   const danceOn = (bar) => DANCE_SECTIONS.has(map.sectionAtBeat(bar * 4).id);
   const add = (o) => {
     // o: { b (meeting beat), lane, lane2?, change? (beat), kind, type, flash (beats) }
@@ -67,8 +126,9 @@ function buildVehicles(map, roll) {
     if (map.inCut(o.b)) return; // short edit: we never reach it
 
     const tb = map.timeAtBeat(o.b);
-    const vSelf = map.speedAt(tb) * SELF_SPEED;
     const T = TYPES[o.type || 'car'];
+    const vSelf = selfSpeed(map, tb, T.self ?? SELF_SPEED);
+    const vUs = map.speedAt(tb);
     const flash = o.kind === 'move' ? moves.map((m) => m.beat) : [o.b];
     V.push({
       ...o,
@@ -76,6 +136,8 @@ function buildVehicles(map, roll) {
       tb,
       tbs: map.st(tb),
       vSelf,
+      dMeet: map.distanceAt(tb),
+      fAfter: vUs > 0.1 ? Math.min(0.92, vSelf / vUs) : 0,
       lane0: o.lane,
       moves: moves.map((m) => ({ t: map.timeAtBeat(m.beat), from: m.from, to: m.to })),
       notes: (flash.length ? flash : [o.b]).map((x) => map.timeAtBeat(x)),
@@ -121,26 +183,110 @@ function buildVehicles(map, roll) {
   };
   plan(20, 32, 2, ['zigzag', 'single', 'pair']); // groove: light warm-up, no bass yet
   plan(32, 48, 2, ['changer', 'convoy', 'pair', 'zigzag']); // drop 1: room to breathe and follow the bass
-  // break (the bridge): calm cars up the hump, none while the pink car is with us (bars 53-60),
-  // then a few more on the way down
-  plan(48, 53, 1, ['single', 'pair', 'single', 'convoy', 'single']);
-  plan(61, 64, 1, ['single']);
-  plan(64, 88, 1, ['row', 'changer', 'pair', 'zigzag', 'convoy', 'changer']); // drop 2: busier
+  // break (the bridge): calm cars up the hump (a pattern per bar plus a lone car on beat 3, still
+  // lighter than the drops), none while the pink car is with us (bars 53-61), then a few more on
+  // the way down
+  plan(48, 53, 1, ['single', 'pair', 'single', 'convoy', 'pair']);
+  for (let bar = 48; bar < 52; bar++) P.single(bar * 4 + 2, bar + 40);
+  plan(62, 64, 1, ['single', 'pair']);
+  // drop 2 and the peak: the helicopter's show. Lighter than before (one pattern per bar, the peak
+  // a row on the downbeat + a swerver), and the beam's lanes are kept clear (avoid), so we can stay
+  // in the spotlight without weaving through cars
+  plan(64, 88, 1, ['row', 'changer', 'single', 'pair', 'single', 'changer']);
   plan(97, 105, 2, ['single', 'changer', 'pair', 'single']); // outro: slower, until we head for the lot
   for (let bar = 88; bar < 96; bar++) {
-    P.row(bar * 4, bar); // peak: rows on 1 and 3 + a swerver in between
-    P.row(bar * 4 + 2, bar + 3);
+    P.row(bar * 4, bar);
     P.changer(bar * 4 - 2, bar + 11); // swerves on beat 3 of the previous bar, met on beat 2
   }
 
-  V.sort((a, b) => a.tb - b.tb);
-  return V;
+  // specials: in a lane off the bass line, alternating sides of the road (never two in a row on the
+  // same side); their lane is cleared of other traffic around them and ahead (where we ride the deck
+  // or come down from the jump)
+  const specials = [];
+  const PREF = [1, 3, 0, 4, 2, 3, 1, 4, 0, 2];
+  SPECIALS.forEach(([b, type], i) => {
+    const start = PREF[i % PREF.length];
+    for (let k = 0; k < LANES; k++) {
+      const lane = (start + (k % 2 ? -1 : 1) * Math.ceil(k / 2) + LANES) % LANES;
+      if (roll.busy(lane, b, 1, 1) || avoid(lane, b)) continue;
+      const n = V.length;
+      add({ b, lane, kind: type === 'party' ? 'show' : 'ramp', type });
+      if (V.length > n) specials.push(V[n]);
+      break;
+    }
+  });
+  const lanesOf = (v) => [v.lane0, ...v.moves.map((m) => m.to)];
+  const out = V.filter(
+    (v) =>
+      SPECIAL[v.type] ||
+      !specials.some((sp) => {
+        const db = v.b - sp.b;
+        const [lo, hi] = sp.type === 'party' ? [-1.5, 1.5] : [-1.5, 6];
+        return db >= lo && db <= hi && lanesOf(v).includes(sp.lane0);
+      }),
+  );
+  out.sort((a, b) => a.tb - b.tb);
+  return dropClashes(map, out);
+}
+
+// Vehicles drive at different speeds (a car carrier is faster than a party car), so one could run
+// through another in the same lane while we watch. Simulate every nearby pair over the time both are
+// on screen; of a clashing pair the plain vehicle goes, or the later of two specials.
+function dropClashes(map, V) {
+  const STEP = 0.25; // s
+  const lanesOf = (v) => new Set([v.lane0, ...v.moves.map((m) => m.to)]);
+  const laneAt = (v, t) => {
+    let lane = v.lane0;
+    for (const m of v.moves) {
+      if (t <= m.t) break;
+      lane = m.from + (m.to - m.from) * THREE.MathUtils.smoothstep(t, m.t, m.t + map.spb * 0.5);
+    }
+    return lane;
+  };
+  // time grid in edit time: song time and our distance at each step
+  const tsMax = map.st(map.duration);
+  const n = Math.ceil(tsMax / STEP) + 1;
+  const songT = new Float64Array(n);
+  const Ds = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    const ts = k * STEP;
+    songT[k] = ts < map.offset ? ts : map.timeAtBeat(map.unS(map.beatAt(ts)));
+    Ds[k] = map.distanceAt(songT[k]);
+  }
+  const gone = new Set();
+  const sets = V.map(lanesOf);
+  for (let i = 0; i < V.length; i++) {
+    const a = V[i];
+    for (let j = i + 1; j < V.length && V[j].tbs - a.tbs < 30; j++) {
+      const c = V[j];
+      if (gone.has(a)) break;
+      if (gone.has(c)) continue;
+      if (![...sets[i]].some((l) => sets[j].has(l))) continue;
+      // c is drawn from 25 s before its meeting; a is gone ~BEHIND metres after ours
+      const k0 = Math.max(0, Math.floor((c.tbs - 25) / STEP));
+      const k1 = Math.min(n - 1, Math.ceil((a.tbs + 8) / STEP));
+      for (let k = k0; k <= k1; k++) {
+        const ts = k * STEP;
+        const D = Ds[k];
+        const sa = vehicleS(a, ts, D);
+        const sc = vehicleS(c, ts, D);
+        if (sa - D > AHEAD || sc - D > AHEAD || sa + a.L - D < -BEHIND) continue;
+        if (sa > sc + c.L + 1 || sc > sa + a.L + 1) continue;
+        if (Math.abs(laneAt(a, songT[k]) - laneAt(c, songT[k])) > 0.85) continue;
+        const sa_ = !!SPECIAL[a.type];
+        const sc_ = !!SPECIAL[c.type];
+        gone.add(sa_ && !sc_ ? c : !sa_ && sc_ ? a : c);
+        break;
+      }
+    }
+  }
+  return V.filter((v) => !gone.has(v));
 }
 
 export class Traffic {
-  constructor(scene, map, mats, roll) {
+  constructor(scene, map, mats, roll, avoid) {
     this.map = map;
-    this.vehicles = buildVehicles(map, roll);
+    this.vehicles = buildVehicles(map, roll, avoid);
     this.state = new Uint8Array(this.vehicles.length); // 0 ahead, 1 passed, 2 hit
     this.tEvent = new Float32Array(this.vehicles.length);
     this._lastT = -1;
@@ -168,15 +314,26 @@ export class Traffic {
     this.scene = scene;
     this.models = null; // per-type instanced Blender models, once loaded (boxes until then)
     this._loadModels();
+    this.special = buildSpecialModels(scene, 8);
+    this.ground = 0; // height of whatever we're on (road 0, a ramp, a deck, a roof)
+    this.kick = 0; // launch speed if we leave it over its top edge
 
     this._m = new THREE.Matrix4();
     this._p = new THREE.Vector3();
     this._q = new THREE.Quaternion();
     this._s = new THREE.Vector3();
     this._c = new THREE.Color();
-    this._pink = new THREE.Color(0xff4fa3);
+    this._pink = new THREE.Color(col(0xff4fa3));
     this._red = new THREE.Color(0xff2030);
     this._tail = new THREE.Color(0xff3355);
+    this._cyan = new THREE.Color(col(0x3de8ff));
+    this._violet = new THREE.Color(col(0x9a6bff));
+    this._amber = new THREE.Color(0xffa21f);
+    this._e = new THREE.Euler();
+    this._q2 = new THREE.Quaternion();
+    this._m2 = new THREE.Matrix4();
+    this._np = 0;
+    this._up = new THREE.Vector3(0, 1, 0);
   }
 
   // public/models/traffic.glb: <Prefix>_Body/_Dark/_Tail/_Strip per vehicle type (see build_traffic.py)
@@ -222,6 +379,71 @@ export class Traffic {
     );
   }
 
+  // one special vehicle: body / dark / glow instances (+ the party car's speaker cones); returns cones used
+  _drawSpecial(v, i, x, zc, k, cones, fx) {
+    const SP = this.special;
+    const S = SP[v.type];
+    const party = v.type === 'party';
+    const hit = this.state[i] === 2 ? 0.3 : 1;
+    // the party car dances: jumps on its hydraulics on the kick, rocks side to side beat by beat,
+    // nods to the bass
+    if (party) {
+      const side = fx.bi % 2 ? 1 : -1;
+      this._e.set(-0.06 * fx.pulse - 0.04 * (fx.bassHit ?? 0), 0, side * 0.07 * fx.pulse + 0.03 * Math.sin(fx.beat * Math.PI));
+      this._q.setFromEuler(this._e);
+    }
+    const yb = party ? 0.28 * fx.pulse + 0.06 * fx.hat : 0;
+    this._m.compose(this._p.set(x, yb, zc), this._q, this._s.set(1, 1, 1));
+    S.body.setMatrixAt(k, this._m);
+    S.dark.setMatrixAt(k, this._m);
+    S.glow.setMatrixAt(k, this._m);
+    S.body.setColorAt(k, BODY_SPECIAL[v.type]);
+    let g;
+    if (v.type === 'mound') g = 2 + 3 * fx.pulse + (fx.beat % 1 < 0.5 ? 2 : 0); // lamps blink on the beat
+    else if (party) g = 2 + 6 * fx.hat + 5 * fx.pulse;
+    else g = 2.4 + 4.5 * fx.pulse; // ramp edges and chevrons pump on the kick
+    S.glow.setColorAt(k, this._c.setScalar(g * hit));
+
+    // light on the road: a runway glow leading into a ramp, a big underglow under the party car
+    const np = this._np;
+    if (np < SP.pool.instanceMatrix.count) {
+      this._q2.identity();
+      if (party) {
+        this._m2.compose(this._p.set(x, 0.04, zc), this._q2, this._s.set(5.5 * (1 + 0.25 * fx.pulse), 1, 8.5 * (1 + 0.25 * fx.pulse)));
+        this._c.copy(fx.bi % 2 ? this._cyan : this._violet).multiplyScalar((0.5 + 1.8 * fx.pulse + 0.8 * fx.hat) * hit);
+      } else {
+        // behind the ramp's foot (rear is at zc + L/2, +z = towards us)
+        this._m2.compose(this._p.set(x, 0.04, zc + v.L / 2 + 5), this._q2, this._s.set(v.w * 2.2, 1, 14));
+        this._c.copy(v.type === 'mound' ? this._amber : this._pink).multiplyScalar((0.45 + 1.1 * fx.pulse) * hit);
+      }
+      SP.pool.setMatrixAt(np, this._m2);
+      SP.pool.setColorAt(np, this._c);
+      this._np = np + 1;
+    }
+
+    if (party) {
+      // speaker cones: pumped out and up on the kick, rings flashing on the hats (in the car's frame)
+      const pump = 0.16 * fx.pulse;
+      const sc0 = 1 + 0.4 * fx.pulse + 0.1 * fx.hat;
+      for (let j = 0; j < PARTY_CONES.length && cones < SP.cones.instanceMatrix.count; j++) {
+        const [cx, cy, cz, axis, sgn, r] = PARTY_CONES[j];
+        if (axis === 'z') this._q2.identity();
+        else this._q2.setFromAxisAngle(this._up, (sgn * Math.PI) / 2);
+        const nx = axis === 'x' ? sgn * pump : 0;
+        const nz = axis === 'z' ? sgn * pump : 0;
+        this._m2.compose(this._p.set(cx + nx, cy, cz + nz), this._q2, this._s.set(r * sc0, r * sc0, r));
+        this._m2.premultiply(this._m); // car frame -> world
+        SP.cones.setMatrixAt(cones, this._m2);
+        SP.rings.setMatrixAt(cones, this._m2);
+        const flash = (j + fx.bi) % 3 === 0 ? 1.6 : 1; // a chase running round the speakers
+        SP.rings.setColorAt(cones, this._c.copy(j % 2 ? this._pink : this._cyan).multiplyScalar((1.5 + 6 * fx.hat + 5 * fx.pulse) * flash * hit));
+        cones++;
+      }
+    }
+    this._q.identity();
+    return cones;
+  }
+
   _laneAt(v, t) {
     let lane = v.lane0;
     const half = this.map.spb * 0.5;
@@ -248,28 +470,34 @@ export class Traffic {
   _resync(t, D) {
     // after a seek: everything already behind us counts as passed, the rest is fresh
     this.vehicles.forEach((v, i) => {
-      const sr = v.sMeet + v.vSelf * (this.map.st(t) - v.tbs);
+      const sr = vehicleS(v, this.map.st(t), D);
       this.state[i] = sr + v.L < D - CAR_HALF_L ? 1 : 0;
       this.tEvent[i] = -1e9;
     });
   }
 
-  // returns number of new hits this frame
-  update(t, D, playerX, fx) {
+  // returns number of new hits this frame; also sets this.ground / this.kick for the player's height
+  update(t, D, playerX, fx, playerY = 0) {
     const ts = this.map.st(t);
     if (Math.abs(ts - this._lastT) > 0.4) this._resync(t, D);
     this._lastT = ts;
 
     const V = this.vehicles;
     let n = 0;
+    let nb = 0; // generic boxes (plain vehicles only)
     let hits = 0;
     const M = this.models;
-    const cnt = { car: 0, van: 0, truck: 0 };
+    const SP = this.special;
+    const cnt = { car: 0, van: 0, truck: 0, carrier: 0, tow: 0, mound: 0, party: 0 };
+    let cones = 0;
+    this._np = 0;
+    let ground = 0;
+    let kick = 0;
     const i0 = this._first(ts - 6);
     for (let i = i0; i < V.length && n < MAX; i++) {
       const v = V[i];
       if (v.tbs > ts + 25) break;
-      const sr = v.sMeet + v.vSelf * (ts - v.tbs); // rear of the vehicle, road distance (edit time: no jump at a cut)
+      const sr = vehicleS(v, ts, D); // rear of the vehicle, road distance (edit time: no jump at a cut)
       const ahead = sr - D;
       if (ahead > AHEAD || ahead + v.L < -BEHIND) continue;
 
@@ -279,22 +507,53 @@ export class Traffic {
       // --- interaction ---
       const zRear = D - sr; // world z of its rear
       const zFront = zRear - v.L;
-      if (this.state[i] === 0) {
-        const overlapZ = zRear > -CAR_HALF_L && zFront < CAR_HALF_L;
-        const overlapX = Math.abs(playerX - x) < CAR_HALF_W + v.w / 2 - 0.3;
-        if (overlapZ && overlapX) {
-          this.state[i] = 2;
-          this.tEvent[i] = t;
-          hits++;
-        } else if (zFront > CAR_HALF_L) {
-          this.state[i] = 1;
-          this.tEvent[i] = t;
+      // our rear / centre / front in its own frame (metres from its rear)
+      const uC = D - sr;
+      const uF = uC + CAR_HALF_L;
+      const uB = uC - CAR_HALF_L;
+      const reachX = CAR_HALF_W + v.w / 2 - 0.3;
+      const dx = Math.abs(playerX - x);
+      if (uF >= 0 && uB <= v.L) {
+        // ride on top: ramps from below, any top surface from above (a little beyond the crash
+        // width, so sliding off the side is a fall, not a crash)
+        if (dx < reachX + 0.05 && uC >= 0 && uC <= v.L) {
+          const sf = surfaceAt(v, uC);
+          if (playerY >= sf.h - (sf.ramp ? sf.tol : 0.3) && sf.h >= ground) {
+            ground = sf.h;
+            kick = sf.kick;
+          }
         }
+        // crash: any part of us below its surface by more than its tolerance
+        if (this.state[i] === 0 && dx < reachX) {
+          for (const u of [uB, uC, uF]) {
+            const sf = surfaceAt(v, Math.min(v.L, Math.max(0, u)));
+            if (sf.ramp && u !== uC) continue; // a ramp only counts under our centre: we drive up it
+            if (playerY < sf.h - sf.tol) {
+              this.state[i] = 2;
+              this.tEvent[i] = t;
+              hits++;
+              break;
+            }
+          }
+        }
+      }
+      if (this.state[i] === 0 && zFront > CAR_HALF_L) {
+        this.state[i] = 1;
+        this.tEvent[i] = t;
       }
 
       // --- draw ---
       const zc = (zRear + zFront) / 2;
       this._q.identity();
+      if (SP[v.type]) {
+        cones = this._drawSpecial(v, i, x, zc, cnt[v.type]++, cones, fx);
+        if (v.type !== 'mound') {
+          this._m.compose(this._p.set(x, 0.02, zc), this._q, this._s.set(v.w * 1.3, 1, v.L * 1.05));
+          this.shadows.setMatrixAt(n, this._m);
+          n++;
+        }
+        continue;
+      }
       const T = M && M[v.type || 'car'];
       let k = 0;
       if (T) {
@@ -304,15 +563,15 @@ export class Traffic {
         T.body.setColorAt(k, BODY_COLORS[i % BODY_COLORS.length]);
       }
       this._m.compose(this._p.set(x, 0.32, zc), this._q, this._s.set(v.w, v.h - 0.32, v.L));
-      this.bodies.setMatrixAt(n, this._m);
+      this.bodies.setMatrixAt(nb, this._m);
       const cabL = v.L > 9 ? 2.4 : v.L * 0.5;
       const cabZ = v.L > 9 ? zFront + 1.2 : zc + 0.2;
       this._m.compose(this._p.set(x, v.h - 0.05, cabZ), this._q, this._s.set(v.w * 0.82, v.L > 9 ? 0.01 : 0.5, cabL));
-      this.cabins.setMatrixAt(n, this._m);
+      this.cabins.setMatrixAt(nb, this._m);
       this._m.compose(this._p.set(x, 0.85, zRear + 0.03), this._q, this._s.set(v.w * 0.9, 0.16, 0.06));
-      this.tails.setMatrixAt(n, this._m);
+      this.tails.setMatrixAt(nb, this._m);
       this._m.compose(this._p.set(x, 0.16, zc), this._q, this._s.set(v.w + 0.06, 0.1, v.L));
-      this.strips.setMatrixAt(n, this._m);
+      this.strips.setMatrixAt(nb, this._m);
       this._m.compose(this._p.set(x, 0.02, zc), this._q, this._s.set(v.w * 1.4, 1, v.L * 1.15));
       this.shadows.setMatrixAt(n, this._m);
 
@@ -321,7 +580,7 @@ export class Traffic {
       for (const tn of v.notes) if (tn <= t) lastNote = tn;
       let tl = 0.9 + 5 * Math.exp(-(t - lastNote) * 7);
       if (v.kind === 'hazard') tl += fx.hat * 6;
-      this.tails.setColorAt(n, this._c.copy(this._tail).multiplyScalar(tl));
+      this.tails.setColorAt(nb, this._c.copy(this._tail).multiplyScalar(tl));
       if (T) T.tail.setColorAt(k, this._c);
 
       // side strip: dim before, pink after overtaking (bright flash fading to a glow), red if hit
@@ -329,17 +588,36 @@ export class Traffic {
       if (st === 1) this._c.copy(this._pink).multiplyScalar(1.4 + 4 * Math.exp(-(t - this.tEvent[i]) * 2.5));
       else if (st === 2) this._c.copy(this._red).multiplyScalar(2.5);
       else this._c.copy(this._pink).multiplyScalar(0.18);
-      this.strips.setColorAt(n, this._c);
+      this.strips.setColorAt(nb, this._c);
       if (T) T.strip.setColorAt(k, this._c);
       n++;
+      nb++;
     }
     for (const m of [this.bodies, this.cabins, this.tails, this.strips, this.shadows]) {
-      m.count = n;
+      m.count = m === this.shadows ? n : nb;
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
+    for (const type of Object.keys(SPECIAL)) {
+      for (const m of Object.values(SP[type])) {
+        m.count = cnt[type];
+        m.instanceMatrix.needsUpdate = true;
+        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      }
+    }
+    SP.pool.count = this._np;
+    SP.pool.instanceMatrix.needsUpdate = true;
+    if (SP.pool.instanceColor) SP.pool.instanceColor.needsUpdate = true;
+    for (const m of [SP.cones, SP.rings]) {
+      m.count = cones;
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+    this.ground = ground;
+    this.kick = kick;
     if (M) {
       for (const [type, T] of Object.entries(M)) {
+        if (SPECIAL[type]) continue;
         for (const m of Object.values(T)) {
           m.count = cnt[type];
           m.instanceMatrix.needsUpdate = true;

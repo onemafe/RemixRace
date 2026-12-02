@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { patchBend, bendMaterial } from '../render/bend.js';
 import { glowMat, neon, radialTexture } from './Factories.js';
 import { ROAD_HALF, PropRow, hash } from './road.js';
+import { col, WARM } from '../look.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 
@@ -53,7 +54,7 @@ export function makeTowerMaterial() {
                     * smoothstep(0.3 - aa.y, 0.3 + aa.y, f.y) * smoothstep(0.72 + aa.y, 0.72 - aa.y, f.y);
           float h = h21(cell + vId * 7.31);
           float lit = step(0.74, h);
-          vec3 wc = mix(vec3(1.0, 0.66, 0.5), vec3(1.0, 0.3, 0.7), step(0.7, h21(cell * 1.7 + vId)));
+          vec3 wc = mix(vec3(1.0, 0.66, 0.5), ${WARM ? 'vec3(1.0, 0.78, 0.42)' : 'vec3(1.0, 0.3, 0.7)'}, step(0.7, h21(cell * 1.7 + vId))); // warm look: no magenta windows
           float flash = step(0.94, h) * uHat * 1.2;
           float sharp = win * lit * (0.32 * uWin + flash);
           float avg = 0.21 * 0.26 * 0.32 * uWin;
@@ -145,7 +146,7 @@ export function createLocationProps(world) {
   });
   const band = (x, y) => new THREE.BoxGeometry(0.12, 0.16, 6.02).translate(x, y, 0);
   const ledMat = glowMat(0xffffff, 1);
-  const BAR_COLS = [0xff4fa3, 0x3de8ff, 0x9a6bff, 0xffb347].map((h) => new THREE.Color(h));
+  const BAR_COLS = [col(0xff4fa3), col(0x3de8ff), col(0x9a6bff), 0xffb347].map((h) => new THREE.Color(h));
   rows.tunnelLeds = new PropRow({
     parts: [band(-TW + 0.42, 1.3), band(TW - 0.42, 1.3), band(-TW + 0.42, 5.2), band(TW - 0.42, 5.2)],
     materials: [ledMat, ledMat, ledMat, ledMat],
@@ -216,8 +217,8 @@ export function createLocationProps(world) {
     bright: (s, i, v, c) => (hash(i, 93 + v) < 0.5 ? 1.1 + c.pulse * 0.9 : 0.9 + c.hat * 1.2),
   });
   // sign colours: alternate pink / cyan per instance (fixed), multiplied by the bright() value
-  const pink = new THREE.Color(0xff4fa3);
-  const cyan = new THREE.Color(0x63e6ff);
+  const pink = new THREE.Color(col(0xff4fa3));
+  const cyan = new THREE.Color(col(0x63e6ff));
   rows.signs.colorOf = (i, v) => (hash(i, 93 + v) < 0.5 ? pink : cyan);
 
   // --- cliff: banks of cloud drifting across the road (we are up in the clouds) ---

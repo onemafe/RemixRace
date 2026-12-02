@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { bendUniforms, elev } from '../render/bend.js';
 import { PALETTE } from './palette.js';
+import { WARM } from '../look.js';
 import {
   createMaterials,
   makeLampParts,
@@ -32,6 +33,7 @@ import { Mountains } from './Mountains.js';
 import { LightSweep } from './LightSweep.js';
 import { BridgeHarp } from './BridgeHarp.js';
 import { BridgeLife } from './BridgeLife.js';
+import { Vignettes } from './Vignettes.js';
 import { Clouds } from './Clouds.js';
 import { SkyLife } from './SkyLife.js';
 import { Birds } from './Birds.js';
@@ -77,6 +79,7 @@ export class World {
     this.mountains = new Mountains(this);
     this.harp = new BridgeHarp(scene, map, this.biomes);
     this.bridgeLife = new BridgeLife(scene, map, this.biomes);
+    this.vignettes = new Vignettes(scene, map, this.biomes); // train, paraglider, dolphins, yacht, stunt plane
     this.skyLife = new SkyLife(this, map);
     this.birds = new Birds(this, map);
     // shadow casters / receivers (see render/Shadows.js)
@@ -84,7 +87,7 @@ export class World {
     // (glow / transparent pieces — light pools, signs, glass — don't cast: a flat pool would shadow the ground)
     for (const lot of [this.startLot, this.endLot]) {
       lot.traverse((o) => {
-        if (!o.isMesh) return;
+        if (!o.isMesh || o.userData.noShadow) return; // (the pier opts out: see Pier.js)
         const m = [].concat(o.material)[0];
         o.castShadow = !(m.transparent || m.isMeshBasicMaterial);
         o.receiveShadow = true;
@@ -491,6 +494,7 @@ export class World {
     this.lampLights.update(D, (v, p) => 70 * (0.7 + c.hat * (((c.bi + v) & 1) === 0 ? 2.2 : 0.6)) * (1 - (c.buildup || 0)) * this.dawnOff(p.s, c.beat));
     this.harp.update(c.t, D, c.beat);
     this.bridgeLife.update(c.t, D, c.beat, c, this.dummy);
+    this.vignettes.update(c, D, camera, this.dummy);
     this.tunnelLights.update(D, () => 90 * (0.8 + c.pulse * 0.8));
     this.roadMat.userData.uniforms.uD.value = D;
     this.billboards.update(c.t, D);
@@ -504,15 +508,19 @@ export class World {
     const dD = Math.abs(D - this._lastD);
     this._curve = dD > 200 ? ahead.curve : this._curve + (ahead.curve - this._curve) * (1 - Math.exp(-dD / 160));
     this._serp = (this._serp ?? 0) + ((ahead.serpentine ?? 0) - (this._serp ?? 0)) * (dD > 200 ? 1 : 1 - Math.exp(-dD / 160));
+    this._hill = (this._hill ?? 0) + ((ahead.hill ?? 0) - (this._hill ?? 0)) * (dD > 200 ? 1 : 1 - Math.exp(-dD / 160));
     this._lastD = D;
     const calm = Math.min(1, Math.max(0, (D - 60) / 200)) * Math.min(1, Math.max(0, (end - D - 60) / 300));
-    // two smooth sweeps everywhere + a faster left-right swing on the cliff serpentine; all terms are
-    // sines of distance, so even the tight bends ease in and out
+    // two smooth sweeps everywhere + a fast, deep left-right swing on the cliff serpentine (hairpin
+    // after hairpin); all terms are sines of distance, so even the tight bends ease in and out
     const cx =
       ((Math.sin(D / 260) * 0.00026 + Math.sin(D / 113 + 1.3) * 0.0001) * this._curve +
-        (Math.sin(D / 140) * 0.0003 + Math.sin(D / 61 + 0.4) * 0.0001) * this._serp) *
+        (Math.sin(D / 92) * 0.00062 + Math.sin(D / 41 + 0.4) * 0.00016) * this._serp) *
       calm;
-    const cy = (Math.sin(D / 610 + 0.7) * 0.00006 - 0.00002) * calm * Math.min(1, this._curve);
+    // gentle rolling hills, plus a steady climb where a biome has one (the serpentine goes up into
+    // the clouds towards the tunnel); the climb breathes a little so it never looks like a ramp
+    const cy =
+      ((Math.sin(D / 610 + 0.7) * 0.00006 - 0.00002) * Math.min(1, this._curve) + this._hill * (0.00016 + Math.sin(D / 170) * 0.00004)) * calm;
     bendUniforms.uBend.value.set(cx, cy);
 
     this.atmo.update(c.beat, D);
@@ -551,7 +559,7 @@ export class World {
       const a1 = aim(bar, k);
       beam.rotation.z = a0.z + (a1.z - a0.z) * swing;
       beam.rotation.x = a0.x + (a1.x - a0.x) * swing;
-      this.beamMats[k].uniforms.uI.value = c.beamLevel * (0.25 + c.pulse * 0.9);
+      this.beamMats[k].uniforms.uI.value = c.beamLevel * (0.25 + c.pulse * 0.9) * (WARM ? 0.5 : 1); // warm: softer, less of a rave
     });
   }
 }

@@ -31,6 +31,7 @@ export const BIOME_DEFS = {
     lines: { L: true, R: false },
     curve: 1.3,
     serpentine: 1,
+    hill: 1, // the serpentine climbs (render bend: the road ahead rises)
     mist: 0.6, // up in the clouds
   },
   tunnel: {

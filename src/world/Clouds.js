@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { rainLevel } from '../fx/Rain.js';
 import { CLOUD_H, CLOUD_GLSL, cloudUniforms } from '../render/cloudField.js';
+import { col } from '../look.js';
 
 // cover by beat: scattered at night, overcast for the rain break, clearing for the fireworks and dawn
 const COVER = [
@@ -42,7 +43,7 @@ export class Clouds {
         uFlash: { value: 0 },
         uFade: { value: 1 },
         uBeam: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) },
-        uBeamCol: { value: new THREE.Color(0xffc6e4) },
+        uBeamCol: { value: new THREE.Color(col(0xffc6e4)) },
         uBeamI: { value: 0 },
       },
       vertexShader: /* glsl */ `

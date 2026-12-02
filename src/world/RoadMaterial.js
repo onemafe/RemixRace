@@ -4,6 +4,11 @@
 import * as THREE from 'three';
 import { patchBend } from '../render/bend.js';
 import { PALETTE } from './palette.js';
+import { WARM } from '../look.js';
+
+// warm look: the lamps' reflections are the main light on the road (long orange streaks on wet asphalt),
+// so they're longer, brighter and show up even when the road is only damp
+const REFL = WARM ? { gain: '2.0', len: '15.0', damp: '0.25' } : { gain: '0.9', len: '9.0', damp: '0.0' };
 
 export function makeRoadMaterial() {
   const mat = new THREE.MeshStandardMaterial({ color: PALETTE.asphalt, roughness: 0.78, metalness: 0.0 });
@@ -67,10 +72,10 @@ export function makeRoadMaterial() {
           float sl = (floor((rp.y - off) / 32.0) + 1.0) * 32.0 + off;  // next lamp ahead of this point
           float along = sl - rp.y;                                      // 0..32 m before the lamp
           float across = rp.x - side * 8.6;
-          refl += exp(-across * across / 0.35) * exp(-along / 9.0);
+          refl += exp(-across * across / 0.35) * exp(-along / ${REFL.len});
         }
         float edgeGlow = exp(-pow(abs(rp.x) - 9.2, 2.0) / 0.6);
-        vec3 wetLight = (uLampCol * refl * 0.9 * uLamps + uEdgeCol * edgeGlow * 0.35) * (uWet * 0.35 + puddle);`,
+        vec3 wetLight = (uLampCol * refl * ${REFL.gain} * uLamps + uEdgeCol * edgeGlow * 0.35) * (${REFL.damp} + uWet * 0.35 + puddle);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',

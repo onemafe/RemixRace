@@ -1,19 +1,22 @@
 // Lateral control only (forward motion is owned by the song). Free steering with a soft magnet to
 // lane centres when the player lets go. At the start the car pulls out of a parking stall and at the
 // end it parks again; both manoeuvres are scripted by travelled distance, so they survive seeking.
+// Height: the car rides whatever Traffic reports under it (ramps, a carrier's deck, roofs) and flies
+// off top edges: ramps launch it with their kick, anything else it just drops from.
 import * as THREE from 'three';
 import { LANES, LANE_W, ROAD_HALF, laneX } from '../world/World.js';
 import { PARK_X } from '../world/Factories.js';
 import { KICK_IN } from '../core/TrackMap.js';
 
 const X_LIMIT = ROAD_HALF - 1.1;
-const KEY_SPEED = 13; // m/s lateral with keys
-const DRAG_RANGE = LANES * LANE_W * 1.25; // full screen-width swipe = 1.25 road widths
+const KEY_SPEED = 13; // m/s lateral with keys (and touch: holding a screen half)
 const MAGNET = 5; // 1/s pull to nearest lane centre when idle
 
 const PULL_OUT = [3, 75]; // distance range of the pull-out manoeuvre
 const WHEEL_R = 0.35;
 const PARK_IN = 120; // metres before the stop where the parking manoeuvre starts
+const G = 26; // m/s^2: a bit more than real gravity, so jumps land with the music
+const DROP_KICK = 6; // max upward speed kept when rolling off something that isn't a kicker
 
 const smooth = (a, b, x) => {
   const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
@@ -28,11 +31,59 @@ export class Player {
     this.target = PARK_X;
     this.x = PARK_X;
     this.vx = 0;
-    this._dragBase = 0;
-    this._wasDragging = false;
     this._parkFrom = null;
     this.autopilot = true;
     this.steer = 0;
+    this.y = 0; // ride height (0 = road)
+    this.vy = 0;
+    this.air = false;
+    this.climb = 0; // vertical speed while riding a surface
+    this.kick = 0; // launch speed of the surface we're on
+    this.pitch = 0;
+    this.landed = 0; // impact speed of the last landing (read and cleared by main)
+    this._vD = 0;
+  }
+
+  // ground: height of the surface under us this frame; kick: its launch speed over its top edge
+  updateVertical(dt, D, ground, kick) {
+    const seek = Math.abs(D - this._vD) > 60;
+    this._vD = D;
+    if (seek || (dt === 0 && !this.air)) {
+      // seek / pause: sit on whatever is under us
+      this.y = ground;
+      this.vy = 0;
+      this.air = false;
+      this.climb = 0;
+    } else if (dt > 0) {
+      // the surface fell away, or we just rolled off the top edge of a kicker: fly. Over a kicker
+      // we're launched, otherwise we keep a little lift
+      const offKicker = this.kick > 0 && kick === 0 && ground <= this.y + 0.05;
+      if (!this.air && (ground < this.y - 0.05 || offKicker)) {
+        this.air = true;
+        this.vy = this.kick > 0 ? this.kick : Math.min(Math.max(this.climb, 0), DROP_KICK);
+      }
+      if (this.air) {
+        this.vy -= G * dt;
+        this.y += this.vy * dt;
+        if (this.y <= ground) {
+          this.landed = Math.max(this.landed, -this.vy);
+          this.y = ground;
+          this.vy = 0;
+          this.air = false;
+          this.climb = 0;
+        }
+      } else {
+        this.climb = (ground - this.y) / dt;
+        this.y = ground;
+      }
+      if (!this.air) this.kick = kick;
+    }
+    // nose follows the vertical motion (up the ramp, up in the air, down to the landing)
+    const vyNow = this.air ? this.vy : this.climb;
+    const target = THREE.MathUtils.clamp(vyNow * 0.03, -0.3, 0.35);
+    this.pitch += (target - this.pitch) * (dt > 0 ? 1 - Math.exp(-10 * dt) : 1);
+    this.car.position.y = this.y;
+    this.car.rotation.x = this.pitch;
   }
 
   get lane() {
@@ -59,22 +110,14 @@ export class Player {
       // handing control back (also after a seek out of a parking manoeuvre): start from the road
       if (this.autopilot && Math.abs(this.target) > X_LIMIT) this.target = laneX((LANES - 1) / 2);
       this.autopilot = false;
-      let active = false;
-      if (inp.dragging) {
-        if (!this._wasDragging) this._dragBase = this.target;
-        this.target = this._dragBase + inp.dragDX * DRAG_RANGE;
-        active = true;
-      } else if (inp.steer !== 0) {
-        this.target += inp.steer * KEY_SPEED * dt;
-        active = true;
-      }
+      const active = inp.steer !== 0;
+      if (active) this.target += inp.steer * KEY_SPEED * dt;
       this.target = THREE.MathUtils.clamp(this.target, -X_LIMIT, X_LIMIT);
       if (!active) {
         const nearest = laneX(THREE.MathUtils.clamp(Math.round(this.target / LANE_W + (LANES - 1) / 2), 0, LANES - 1));
         this.target += (nearest - this.target) * (1 - Math.exp(-MAGNET * dt));
       }
     }
-    this._wasDragging = inp.dragging;
 
     // critically damped spring toward target
     const k = 90;

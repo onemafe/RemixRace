@@ -201,9 +201,11 @@ export class Conductor {
     const ctx = this.ctx;
     if (ctx.getOutputTimestamp && ctx.state === 'running') {
       const ts = ctx.getOutputTimestamp();
-      if (ts.contextTime > 0) {
-        return ts.contextTime + (performance.now() - ts.performanceTime) / 1000;
-      }
+      // Right after a resume the timestamp is still the one from before the pause: extrapolating it
+      // would add the whole pause to the song time (and time() never goes back, so the jump would
+      // stick: after a long pause the game skipped to the black end screen). Only trust a fresh one.
+      const age = (performance.now() - ts.performanceTime) / 1000;
+      if (ts.contextTime > 0 && age >= 0 && age < 0.1) return ts.contextTime + age;
     }
     return ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0);
   }

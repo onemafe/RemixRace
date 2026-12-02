@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
 import { ROAD_HALF, AHEAD } from './road.js';
+import { css } from '../look.js';
 
 const W = 21;
 const H = 6;
@@ -51,7 +52,7 @@ export class Billboards {
   constructor(scene, map, biomes, mats) {
     this.map = map;
     this.boards = [];
-    const accents = ['#ff4fa3', '#3de8ff', '#ffb347', '#9a6bff'];
+    const accents = ['#ff4fa3', '#3de8ff', '#ffb347', '#9a6bff'].map(css);
     const frameMat = bendMaterial(new THREE.MeshStandardMaterial({ color: 0x2a2a34, roughness: 0.6, metalness: 0.4 }));
     map.data.lyrics.forEach((line, k) => {
       const tOn = map.timeAtBeat(line.b);

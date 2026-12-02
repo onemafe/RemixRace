@@ -21,11 +21,14 @@ import { Shadows } from './render/Shadows.js';
 import { Spray, Fireworks, Exhaust } from './fx/Particles.js';
 import { Lightning } from './fx/Lightning.js';
 import { PinkCompanion } from './traffic/PinkCompanion.js';
+import { HeliChase } from './traffic/HeliChase.js';
+import { NewsCam } from './fx/NewsCam.js';
 import { RainStreaks, rainLevel, wiperAngle, setRainEdit } from './fx/Rain.js';
 import { Input } from './player/Input.js';
 import { Player } from './player/Player.js';
 import { BeatFX } from './fx/BeatFX.js';
 import { Debug } from './debug/Debug.js';
+import { LOOK, WARM } from './look.js';
 
 const isMobile = matchMedia('(pointer: coarse)').matches;
 
@@ -46,12 +49,15 @@ composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.75, 0.3, 1.0);
 composer.addPass(bloom);
 const grade = createGradePass();
+grade.uniforms.uFilm.value = WARM ? 1 : 0; // warm look: film grade + grain
+if (WARM) bloom.radius = 0.45; // softer, wider glow round the lamps (halation)
 composer.addPass(grade);
 composer.addPass(new OutputPass());
 
 // ---------- game objects ----------
-// Full track or the short edit (?v=short): the edit leaves whole bars out (src/data/cuts.json).
-const SHORT = new URLSearchParams(location.search).get('v') === 'short';
+// The game plays the short edit: it leaves whole bars out (src/data/cuts.json). The full track is kept
+// for development only (?v=full); there's no switch for it on the start screen.
+const SHORT = new URLSearchParams(location.search).get('v') !== 'full';
 const map = new TrackMap(trackData, SHORT ? cutsData.short : []);
 const audioDir = `${import.meta.env.BASE_URL}audio/${SHORT ? 'short/' : ''}`;
 const conductor = new Conductor({
@@ -74,7 +80,9 @@ const fx = new BeatFX(map, renderer);
 let debug = null;
 
 const bassRoll = new BassRoll(scene, map);
-const traffic = new Traffic(scene, map, world.mats, bassRoll);
+const heli = new HeliChase(scene, map);
+// traffic keeps clear of the bass line and, in the helicopter's show, of its beam
+const traffic = new Traffic(scene, map, world.mats, bassRoll, (lane, b) => heli.beamBusy(lane, b));
 const trails = new LightTrails(scene);
 const rain = new RainStreaks(scene);
 const _wq = new THREE.Quaternion();
@@ -82,6 +90,7 @@ const _wy = new THREE.Vector3(0, 1, 0);
 const rig = new CameraRig(camera, player, map);
 const shadows = new Shadows(renderer, scene, isMobile ? 'low' : 'high');
 const spray = new Spray(scene);
+const pinkSpray = new Spray(scene); // the pink car's wheels throw water too
 const exhaust = new Exhaust(scene);
 // fireworks launched from the rooftops all through the city: from the second bar of drop 2, every
 // 2 bars, then every bar and on beat 3 at the peak, and a finale on the last bar of the peak
@@ -94,6 +103,7 @@ const lightning = new Lightning(world.skyRig, map);
 const sprayCol = new THREE.Color();
 let glitchT = -1e9;
 const pink = new PinkCompanion(scene, map);
+const news = new NewsCam(renderer, scene, { mobile: isMobile });
 rig.companion = pink;
 let rainClock = 0;
 // our headlights: always on, the only light left in the build-up before drop 2
@@ -101,7 +111,7 @@ const headlights = new THREE.SpotLight(0xeef2ff, 30, 70, 0.42, 0.6, 1.5);
 headlights.position.set(0, 0.7, -2.0);
 headlights.target.position.set(0, 0, -30);
 car.add(headlights, headlights.target);
-window.__rr = { scene, world, renderer, camera, composer, conductor, map, rig, elev }; // debug handle
+window.__rr = { scene, world, renderer, camera, composer, conductor, map, rig, elev, heli }; // debug handle
 
 // Penalty for hitting a car: no death, the music muffles and the world loses its colour, then both
 // recover over ~2 s. Repeated hits stack up to the maximum.
@@ -117,7 +127,7 @@ function updatePenalty(dt, hits) {
   grade.uniforms.uSat.value = 1 - 0.85 * p;
   grade.uniforms.uDim.value = 1 - 0.3 * p;
   const ga = performance.now() / 1000 - glitchT;
-  grade.uniforms.uGlitch.value = ga < 0.6 ? Math.exp(-ga * 6) : 0;
+  grade.uniforms.uGlitch.value = ga < 0.6 && !WARM ? Math.exp(-ga * 6) : 0; // warm look: no digital glitch, only the colour drains
   grade.uniforms.uTime.value = performance.now() / 1000;
 }
 const cinema = new Cinema(map);
@@ -150,6 +160,10 @@ function frame(now) {
   carPool.position.x = player.x;
   carPool.rotation.y = car.rotation.y;
   carShadow.position.x = player.x;
+  // contact shadow fades and spreads as we leave the road
+  const lift = THREE.MathUtils.clamp(player.y / 4, 0, 1);
+  carShadow.material.opacity = 0.85 * (1 - 0.8 * lift);
+  carShadow.scale.setScalar(1 + 0.5 * lift);
   carShadow.rotation.y = car.rotation.y;
   fxState.playerX = player.x;
   world.update(D, camera, fxState);
@@ -167,7 +181,10 @@ function frame(now) {
   ru.uEdgeCol.value.copy(neon.edge.userData.baseColor).multiplyScalar((0.8 + fxState.pulse) * fxState.neonLevel);
   ru.uLamps.value = world.biomes.at(D + 60).lamps ? 1 : 0;
   sprayCol.copy(world.hemi.color).lerp(new THREE.Color(1, 1, 1), 0.7).multiplyScalar(0.9);
-  spray.update(playing ? dt : 0, D, speed, player.x, wet, sprayCol);
+  spray.update(playing ? dt : 0, D, speed, player.x, player.y > 0.3 ? 0 : wet, sprayCol);
+  // hers in her own road frame (she's at world z, i.e. D - z along the road), drawn back in ours
+  const pz = pink.car.position.z;
+  pinkSpray.update(playing ? dt : 0, D - pz, pink.speedAt(B, speed), pink.x, pink.active ? wet : 0, sprayCol, pz);
   exhaust.update(running && conductor.paused ? 0 : dt, D, speed, player.x, car.rotation.y);
   fireworks.update(t, D);
   const flash = lightning.update(t);
@@ -179,7 +196,7 @@ function frame(now) {
   for (const w of car.userData.wipers ?? []) {
     w.obj.quaternion.copy(w.base).multiply(_wq.setFromAxisAngle(_wy, wiperAngle(fxState.beat, w.rear)));
   }
-  bassRoll.update(t, D, player.x, playing ? dt : 0, fxState.beat);
+  bassRoll.update(t, D, player.x, playing ? dt : 0, fxState.beat, player.y);
   trails.update(D, player.x, car.rotation.y, bassRoll.streak);
   if (playing) conductor.setBass(bassRoll.bassLevel(t));
   // tunnel reverb: ramps over the first / last 15 m of the tunnel (the tail then rings past the exit)
@@ -188,8 +205,14 @@ function frame(now) {
     const into = THREE.MathUtils.clamp((D - tun.s0 + 5) / 15, 0, 1) * THREE.MathUtils.clamp((tun.s1 - D) / 15, 0, 1);
     conductor.setReverb(into);
   }
-  setGlow(neon.pool, 0.12 + fxState.pulse * 1.1 + bassRoll.flash(t) * 0.7);
-  let hits = traffic.update(t, D, player.x, fxState);
+  setGlow(neon.pool, (0.12 + fxState.pulse * 1.1 + bassRoll.flash(t) * 0.7) * (1 - lift));
+  let hits = traffic.update(t, D, player.x, fxState, player.y);
+  // ride ramps, decks and roofs; fly off kickers. A landing drops a ring on the road.
+  player.updateVertical(playing ? dt : 0, D, traffic.ground, traffic.kick);
+  if (player.landed > 4) bassRoll._spawnRing(D, player.x, t);
+  player.landed = 0;
+  heli.update(fxState, D, player.x, playing ? dt : 0, camera);
+  news.update(dt, fxState.t, running ? heli.onAir : 0, player.x, heli.pos, heli.airTime);
   if (debug?.fakeHit) {
     debug.fakeHit = false;
     hits++;
@@ -201,6 +224,7 @@ function frame(now) {
   debug?.update(t, fxState, { speed, lane: player.lane });
 
   composer.render();
+  news.render([rain.lines]); // live TV inset while we're in the helicopter's spotlight (after the main frame)
 }
 requestAnimationFrame(frame);
 
@@ -213,22 +237,20 @@ addEventListener('resize', () => {
 
 // ---------- start ----------
 const startEl = document.getElementById('start');
-// Full / short switch. Each version has its own link (?v=short), so switching reloads the page with the
-// other audio and track map.
-const mins = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
-const cutLen = cutsData.short.reduce((a, [b0, b1]) => a + (b1 - b0) * 4 * map.spb, 0);
-for (const btn of document.querySelectorAll('#edit button')) {
-  const isShort = btn.dataset.v === 'short';
-  btn.textContent = `${isShort ? 'Короткая' : 'Полная'} · ${mins(map.duration - (isShort ? cutLen : 0))}`;
-  btn.classList.toggle('on', isShort === SHORT);
+// Visual style switch (look.js). The world is built for one look at page load, so each look has its
+// own link (?look=warm) and switching reloads the page (the audio comes from the browser cache).
+for (const btn of document.querySelectorAll('#look button')) {
+  btn.classList.toggle('on', btn.dataset.look === LOOK);
   btn.addEventListener('click', () => {
-    if (isShort === SHORT) return;
+    if (btn.dataset.look === LOOK) return;
     const u = new URL(location.href);
-    if (isShort) u.searchParams.set('v', 'short');
-    else u.searchParams.delete('v');
+    if (btn.dataset.look === 'warm') u.searchParams.set('look', 'warm');
+    else u.searchParams.delete('look');
+    u.searchParams.delete('v'); // the short edit is the default now
     location.href = u.toString();
   });
 }
+document.body.classList.toggle('warm', WARM);
 const startBtn = document.getElementById('startBtn');
 
 // ---------- preload ----------

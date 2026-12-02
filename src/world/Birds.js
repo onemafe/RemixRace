@@ -3,7 +3,9 @@
 //                one after another, as we drive up to them
 //   pelicans   : dawn. A line of pelicans gliding low over the sea towards us, flapping in a wave
 //                that runs down the line
-//   gulls      : groups circling over the shore on the coast and the beach
+//   gulls      : flocks of dark gull silhouettes (the same as over the end lot) circling over the
+//                shore on the coast and the beach, over the water by the bridge and above the
+//                downtown roofs; they read best against the dawn sky
 //   fireflies  : night, in the mountains. Soft green-yellow sparks over the verges, each blinking
 //                in its own slow rhythm
 import * as THREE from 'three';
@@ -87,17 +89,24 @@ export class Birds {
     const tP = map.timeAtBeat(396);
     this.pelPath = { t: tP, s: map.distanceAt(tP), v: 11 };
 
-    // ---- gulls over the shore (pooled)
-    const gullMat = std({ color: 0xd9d4de, roughness: 0.7 });
+    // ---- gulls (pooled): dark silhouettes, unlit like the end lot's
+    const gullMat = bendMaterial(new THREE.MeshBasicMaterial({ color: 0x3a2e3a }));
     this.gulls = [];
-    for (let k = 0; k < 30; k++) {
+    for (let k = 0; k < 48; k++) {
       const g = makeGull(gullMat);
       g.visible = false;
       g.traverse((o) => (o.frustumCulled = false));
       scene.add(g);
       this.gulls.push(g);
     }
-    this.shore = ['coast', 'beach'].map((id) => world.biomes.byId(id));
+    // where flocks circle: x = distance from the road (sides: -1 left, 1 right), y = height
+    const zone = (id, sides, x, y) => ({ b: world.biomes.byId(id), sides, x, y });
+    this.gullZones = [
+      zone('coast', [-1], null, [9, 18]), // over the shore line (x from the biome's shore)
+      zone('bridge', [-1, 1], [18, 60], [14, 32]), // over the water beside the deck
+      zone('downtown', [-1, 1], [26, 70], [34, 62]), // above the roofs
+      zone('beach', [-1, 1], null, [9, 20]),
+    ];
 
     // ---- fireflies
     const N = 260;
@@ -242,11 +251,13 @@ export class Birds {
     const i1 = Math.ceil((D + 380) / SP);
     for (let i = i0; i <= i1; i++) {
       const sc = i * SP + 60 + hash(i, 760) * 80;
-      const b = this.shore.find((bb) => sc > bb.s0 + 40 && sc < bb.s1 - 40);
-      if (!b) continue;
-      const shore = b.left.shore ?? 30;
-      const cx = -(shore + 6 + hash(i, 761) * 26);
-      const cy = 9 + hash(i, 762) * 9;
+      const zn = this.gullZones.find((z) => sc > z.b.s0 + 40 && sc < z.b.s1 - 40);
+      if (!zn) continue;
+      const side = zn.sides[Math.floor(hash(i, 769) * zn.sides.length)];
+      // shore zones: over the water's edge on the sea side, inland over the town on the other
+      const [x0, x1] = zn.x ?? (side < 0 ? [(zn.b.left.shore ?? 30) + 6, (zn.b.left.shore ?? 30) + 32] : [22, 48]);
+      const cx = side * (x0 + hash(i, 761) * (x1 - x0));
+      const cy = zn.y[0] + hash(i, 762) * (zn.y[1] - zn.y[0]);
       const count = 3 + Math.floor(hash(i, 763) * 4);
       for (let j = 0; j < count && n < this.gulls.length; j++) {
         const h = (q) => hash(i * 8 + j, q);

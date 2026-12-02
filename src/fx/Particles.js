@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
 import { radialTexture } from '../world/Factories.js';
 import { hash, laneX } from '../world/road.js';
+import { col } from '../look.js';
 
 function pointsMat(size, blending = THREE.NormalBlending, fog = true) {
   return bendMaterial(
@@ -78,9 +79,11 @@ export class Spray {
     this._macc = 0;
   }
 
-  update(dt, D, speed, carX, wet, color) {
+  // D / speed / carX: the emitting car's road distance, speed and x; z0: its world z (0 for ours)
+  update(dt, D, speed, carX, wet, color, z0 = 0) {
     const amt = wet * Math.min(1, speed / 30);
-    // ---- emit streaks from the contact patch of each rear tyre (narrow cone, up and back)
+    // ---- emit streaks from the contact patch of each rear tyre (narrow cone, up and back): the rear
+    // axle is 1.42 m behind the car's centre, the water leaves the back of the tyre
     this._acc += amt * 900 * dt;
     while (this._acc > 1 && this.p.length < this.max) {
       this._acc -= 1;
@@ -88,7 +91,7 @@ export class Spray {
       this.p.push({
         x: carX + side * (0.75 + Math.random() * 0.2),
         y: 0.08,
-        s: D - 1.45 - Math.random() * 0.2,
+        s: D - 1.65 - Math.random() * 0.2,
         vx: side * (0.2 + Math.random() * 0.9),
         vy: 1.2 + Math.random() * 2.8,
         vs: speed * (0.55 + Math.random() * 0.25), // slower than the car: streams back behind it
@@ -110,7 +113,7 @@ export class Spray {
       // tail = where it was ~25 ms ago relative to the car (motion streak)
       const rel = speed - q.vs;
       const k = (1 - q.age / q.life) * 0.5;
-      const z = D - q.s;
+      const z = D - q.s + z0;
       this.pos.set([q.x, q.y, z, q.x - q.vx * 0.025, q.y - q.vy * 0.025, z - rel * 0.025], n * 6);
       this.col.set([color.r, color.g, color.b, k, color.r, color.g, color.b, 0], n * 8);
       n++;
@@ -127,7 +130,7 @@ export class Spray {
     while (this._macc > 1) {
       this._macc -= 1;
       const side = Math.random() < 0.5 ? -1 : 1;
-      this.m.push({ x: carX + side * 0.85, y: 0.35, s: D - 2.2, vx: side * 0.6, vy: 0.6, vs: speed * 0.8, age: 0, life: 0.8 + Math.random() * 0.5 });
+      this.m.push({ x: carX + side * 0.85, y: 0.35, s: D - 2.4, vx: side * 0.6, vy: 0.6, vs: speed * 0.8, age: 0, life: 0.8 + Math.random() * 0.5 });
     }
     this.mist.begin();
     const mk = [];
@@ -138,7 +141,7 @@ export class Spray {
       q.y += q.vy * dt;
       q.s += q.vs * dt;
       const k = 1 - q.age / q.life;
-      this.mist.put(q.x, q.y, D - q.s, color.r, color.g, color.b, 0.07 * k * Math.min(1, q.age * 5));
+      this.mist.put(q.x, q.y, D - q.s + z0, color.r, color.g, color.b, 0.07 * k * Math.min(1, q.age * 5));
       mk.push(q);
     }
     this.m = mk;
@@ -250,7 +253,7 @@ export class Steam {
 }
 
 // ---------------------------------------------------------------- fireworks
-const FW_COLS = [0xff4fa3, 0x3de8ff, 0xffcf5a, 0xffffff, 0x9a6bff, 0x7dffb2].map((h) => new THREE.Color(h));
+const FW_COLS = [col(0xff4fa3), col(0x3de8ff), 0xffcf5a, 0xffffff, col(0x9a6bff), col(0x7dffb2)].map((h) => new THREE.Color(h));
 const FW_N = 150;
 const FW_LIFE = 2.2;
 const FW_RISE = 0.9;

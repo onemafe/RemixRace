@@ -7,11 +7,13 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bendMaterial } from '../render/bend.js';
 import { PALETTE } from './palette.js';
+import { WARM, col } from '../look.js';
 
 // ---------- glow materials ----------
 // Unlit, HDR colour (values > 1 feed the bloom). Works with InstancedMesh.setColorAt, so every
 // instance can have its own brightness (running waves, alternating flashes...).
 export function glowMat(color, intensity = 1, opts = {}) {
+  color = col(color); // neon hues -> warm ones in the warm look (see look.js)
   const m = bendMaterial(new THREE.MeshBasicMaterial({ color, ...opts }));
   m.userData.baseColor = new THREE.Color(color);
   m.userData.base = intensity;
@@ -31,7 +33,7 @@ export function createMaterials() {
   neon.edge = glowMat(PALETTE.neonPink, 1); // instanced, brightness per segment
   neon.lampHead = glowMat(PALETTE.neonSoft, 1); // instanced, flashes on off-beat hats
   neon.white = glowMat(PALETTE.white, 0.85);
-  neon.tail = glowMat(PALETTE.neonPink, 4.0);
+  neon.tail = WARM ? glowMat(0xff1a24, 1.9) : glowMat(PALETTE.neonPink, 4.0); // warm: plain red tail lights
   neon.reflector = glowMat(0xffd6ea, 1); // roadside posts
   neon.sign = glowMat(PALETTE.neonPink, 3.0);
   neon.window = glowMat(0xffb3d9, 1.2);
@@ -149,6 +151,8 @@ export function loadModel(url, target) {
         const fix = (m) => {
           if (m.name.startsWith('Glow_')) {
             if (GLOW_BY_NAME[m.name]) return GLOW_BY_NAME[m.name]();
+            // warm look: no neon strip along the sills, a chrome trim line instead
+            if (WARM && m.name === 'Glow_Neon') return bendMaterial(new THREE.MeshStandardMaterial({ color: 0xd8d2c6, metalness: 0.9, roughness: 0.28 }));
             // headlights face away from the camera: keep them modest or the bloom glows through the car
             const g = glowMat(m.emissive && m.emissive.getHex() ? m.emissive : m.color, m.name === 'Glow_Head' ? 0.35 : 2.2);
             g.name = m.name;
@@ -156,6 +160,7 @@ export function loadModel(url, target) {
           }
           // matte the Blender PBR a little so the car sits with the rest of the (mostly matte) world
           if (m.isMeshStandardMaterial) {
+            if (WARM && m.name === 'Body_Pearl') m.color.setRGB(0.8, 0.6, 0.36); // lilac pearl -> cream
             const glass = m.name.startsWith('Glass');
             m.roughness = Math.max(m.roughness, glass ? 0.65 : 0.5); // no pin-point lamp glints on the glass
             m.metalness = Math.min(m.metalness, glass ? 0.2 : 0.15);
@@ -338,7 +343,7 @@ export function makeSearchlightMaterial() {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     fog: false,
-    uniforms: { uColor: { value: new THREE.Color(0xffc6e4) }, uI: { value: 0 } },
+    uniforms: { uColor: { value: new THREE.Color(col(0xffc6e4)) }, uI: { value: 0 } },
     vertexShader: /* glsl */ `
       varying float vH; varying vec3 vN; varying vec3 vV;
       void main() {

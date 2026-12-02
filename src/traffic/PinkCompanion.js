@@ -10,20 +10,31 @@ import { wiperAngle } from '../fx/Rain.js';
 
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 const R = 0.35;
-export const SHOT = [222, 232]; // beats of the orbit shot in the break
+// The scene, slow enough to read:
+//   222      the orbit shot cuts in, the camera swings round the two cars (ORBIT)
+//   233      she winks: the pop-up facing the camera drops, stays shut a moment, springs back up
+//   ..236.5  a pause, her headlights steady
+//   236.5    two slow flashes of the headlights, a beat apart (on guitar notes)
+//   ..240    another pause, then the shot hands back to the chase camera and she speeds off
+export const SHOT = [222, 240];
+export const ORBIT = [222, 236]; // the camera's swing; after it, a slow drift to the end of the shot
 export const APPEAR = 212; // beat she enters from behind the camera (the break's calm traffic is gone by then)
-// the wink: the pop-up on our side drops once the orbit has swung round to a front three-quarter
-// view (both lamps in shot, earlier the camera sees her side-on), and pops back up on the guitar
-// note at 231.5
-const WINK = [230.3, 231.5]; // beats: starts closing, starts popping back up
+// the wink, on the guitar note at 233.0, when the orbit has swung round to a front three-quarter view
+// (earlier the camera sees her side-on)
+const WINK = 232.95; // beat the lamp starts to drop
+const WINK_DOWN = 0.5; // beats to close
+const WINK_HOLD = 0.45; // beats shut
+const WINK_UP = 0.6; // beats to pop back up
+const FLASHES = [236.55, 237.56]; // the headlight flashes after the wink (guitar notes)
 
-// how far a pop-up headlight is open (1 = up) during the wink: a drop, a short hold, and a spring
-// back up with a small overshoot, like the real motors
+// how far a pop-up headlight is open (1 = up) during the wink: down, a short hold, back up, settling
+// with a small overshoot
 function winkOpen(beat) {
-  const down = ss(WINK[0], WINK[0] + 0.35, beat);
-  const up = ss(WINK[1], WINK[1] + 0.3, beat);
-  const after = beat - (WINK[1] + 0.3);
-  const bounce = after > 0 ? 0.12 * Math.sin(after * 14) * Math.exp(-after * 6) : 0;
+  const u0 = WINK + WINK_DOWN + WINK_HOLD;
+  const down = ss(WINK, WINK + WINK_DOWN, beat);
+  const up = ss(u0, u0 + WINK_UP, beat);
+  const after = beat - (u0 + WINK_UP);
+  const bounce = after > 0 ? 0.1 * Math.sin(after * 10) * Math.exp(-after * 4) : 0;
   return 1 - down + up + bounce;
 }
 
@@ -44,7 +55,10 @@ export class PinkCompanion {
     scene.add(this.shadow);
     this.x = 0;
     this.vx = 0;
-    this.notes = map.data.guitar.filter((e) => e.b >= start && e.b < start + 64).map((e) => map.timeAtBeat(e.b));
+    // headlights blink on the guitar until just before the wink, then hold still for it; after it only
+    // the two scripted flashes
+    this.notes = map.data.guitar.filter((e) => e.b >= start && e.b < WINK - 0.5).map((e) => map.timeAtBeat(e.b));
+    this.flashes = FLASHES.map((b) => map.timeAtBeat(b));
     this._q = new THREE.Quaternion();
     this._y = new THREE.Vector3(0, 1, 0);
   }
@@ -59,6 +73,12 @@ export class PinkCompanion {
     z -= 2.5 * ss(a, b, beat);
     z -= 600 * ss(b, b + 10, beat) ** 2;
     return z;
+  }
+
+  // her speed along the road (m/s), from ours and how fast her offset from us changes
+  speedAt(beat, ourSpeed) {
+    const dzdb = (this.zAt(beat + 0.05) - this.zAt(beat - 0.05)) / 0.1;
+    return Math.max(0, ourSpeed - dzdb / this.map.spb);
   }
 
   get active() {
@@ -122,7 +142,10 @@ export class PinkCompanion {
     if (this._heads.length) {
       let last = -1e9;
       for (const n of this.notes) if (n <= t) last = n;
-      const k = 0.35 + 3.5 * Math.exp(-(t - last) * 6);
+      let fl = -1e9;
+      for (const n of this.flashes) if (n <= t) fl = n;
+      // the flashes: brighter, and a slower fade so each one reads on its own
+      const k = 0.35 + 3.5 * Math.exp(-(t - last) * 6) + 5 * Math.exp(-(t - fl) * 3.2);
       for (const m of this._heads) m.color.copy(m.userData.baseColor).multiplyScalar(k);
     }
   }

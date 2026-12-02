@@ -2,14 +2,14 @@
 //   planes     : night. A queue of airliners on approach to an airport behind the skyline on the right,
 //                seen only as blinking red beacons. Far away, they ride with the camera.
 //   star       : one shooting star, the bar before the kick comes in.
-//   helicopter : downtown. A police helicopter ahead over the street, its searchlight sweeping the road;
-//                we slowly catch up with it, and it finds us with the beam as we pass underneath.
+//   (the news helicopter downtown is gameplay now: traffic/HeliChase.js)
 //   banner     : dawn. A small plane on our right, flying our way, towing a banner with a line from the
 //                song; we slowly catch up with it (the sun's glare would swallow it over the sea).
 // Everything is a function of song time / distance, so seeking just works.
 import * as THREE from 'three';
-import { bendMaterial, BEND_GLSL, bendUniforms } from '../render/bend.js';
+import { bendMaterial } from '../render/bend.js';
 import { radialTexture } from './Factories.js';
+import { css } from '../look.js';
 
 const smooth = THREE.MathUtils.smoothstep;
 const BANNER_TEXT = 'Я СКОРО ПРИЕДУ';
@@ -30,35 +30,6 @@ function sprite(color, size) {
 
 // ---------------------------------------------------------------- materials
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
-
-function beamMaterial() {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    uniforms: { ...bendUniforms, uColor: { value: new THREE.Color(0xdfe8ff) }, uI: { value: 1 } },
-    vertexShader: /* glsl */ `
-      ${BEND_GLSL}
-      varying float vH; varying vec3 vN; varying vec3 vV;
-      void main() {
-        vH = uv.y;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vN = normalize(normalMatrix * normal);
-        vV = normalize(-mv.xyz);
-        bendMv(mv);
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uColor; uniform float uI;
-      varying float vH; varying vec3 vN; varying vec3 vV;
-      void main() {
-        float edge = pow(abs(dot(normalize(vN), normalize(vV))), 2.5);
-        float fade = 0.35 + 0.65 * vH; // vH = 1 at the lamp, 0 on the ground
-        gl_FragColor = vec4(uColor * uI * edge * fade * 0.5, 1.0);
-      }`,
-  });
-}
 
 function streakTexture() {
   const c = document.createElement('canvas');
@@ -91,7 +62,7 @@ function bannerTexture(text) {
   const g = c.getContext('2d');
   g.fillStyle = '#fbf6f0';
   g.fillRect(0, 0, c.width, c.height);
-  g.strokeStyle = '#ff3d8a';
+  g.strokeStyle = css('#ff3d8a');
   g.lineWidth = 10;
   g.strokeRect(14, 14, c.width - 28, c.height - 28);
   g.fillStyle = '#ff2f86';
@@ -103,6 +74,20 @@ function bannerTexture(text) {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   return t;
+}
+
+// small prop plane (the banner plane at dawn, the stunt plane over the bridge), nose to +z
+export function makePropPlane(white = std({ color: 0xf2eee8, roughness: 0.5 }), red = std({ color: 0xff3d6a, roughness: 0.5 })) {
+  const plane = new THREE.Group();
+  plane.add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 7).translate(0, 0, 0), white));
+  plane.add(new THREE.Mesh(new THREE.BoxGeometry(11, 0.15, 1.5).translate(0, 0.45, 0.8), white));
+  plane.add(new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.12, 0.9).translate(0, 0.2, -3.1), white));
+  plane.add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.5, 1.0).translate(0, 0.9, -3.1), red));
+  plane.add(new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.3, 7.02), red)); // stripe
+  const prop = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.15, 0.08), std({ color: 0x222228 }));
+  prop.position.z = 3.6;
+  plane.add(prop);
+  return { group: plane, prop };
 }
 
 export class SkyLife {
@@ -134,16 +119,6 @@ export class SkyLife {
     this.star.visible = false;
     world.skyRig.add(this.star);
 
-    // ---- helicopter (downtown)
-    const dt = world.biomes.byId('downtown');
-    this.heli = this._makeHeli();
-    scene.add(this.heli.root, this.heli.spot);
-    const tIn = map.timeAtBeat(dt.beat + 4);
-    const tPass = map.timeAtBeat(map.unS(map.S(344))); // in the short edit: right after the cut
-    // motion in edit time (map.st) so it doesn't jump where the short edit cuts bars out
-    this.heliPath = { tIn: map.st(tIn), s0: map.distanceAt(tIn) + 380, v: (map.distanceAt(tPass) - (map.distanceAt(tIn) + 380)) / (map.st(tPass) - map.st(tIn)) };
-    this.heliBeats = [dt.beat, 384];
-
     // ---- banner plane (beach, dawn)
     this.banner = this._makeBanner();
     scene.add(this.banner.root);
@@ -153,57 +128,12 @@ export class SkyLife {
     this._q = new THREE.Vector3();
   }
 
-  _makeHeli() {
-    const root = new THREE.Group();
-    const body = std({ color: 0x1c1e2a, metalness: 0.4, roughness: 0.5 });
-    const cabin = new THREE.Mesh(new THREE.SphereGeometry(1.6, 12, 8).scale(1, 0.9, 1.5), body);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 6).translate(0, 0.3, 4.4), body);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.4, 0.8).translate(0, 1.0, 7.3), body);
-    const skids = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 3).translate(0, -1.55, 0), body);
-    const rotor = new THREE.Mesh(new THREE.BoxGeometry(10, 0.05, 0.3), body);
-    rotor.position.y = 1.55;
-    root.add(cabin, tail, fin, skids, rotor);
-    const blink = (c, s) => {
-      const m = bendMaterial(new THREE.MeshBasicMaterial({ color: c, map: radialTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-      const p = new THREE.Mesh(new THREE.PlaneGeometry(s, s), m);
-      return p;
-    };
-    const beacon = blink(new THREE.Color(3, 0.3, 0.4), 2.4);
-    beacon.position.set(0, 1.9, 1);
-    const strobe = blink(new THREE.Color(3, 3, 3), 3.4);
-    strobe.position.set(0, -1.2, 0.2);
-    const lamp = blink(new THREE.Color(2.5, 2.6, 3), 2.2);
-    lamp.position.set(0, -1.3, -1.6);
-    root.add(beacon, strobe, lamp);
-    // searchlight cone: apex at the lamp (uv.y = 1), opening to the ground
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 3.2, 1, 16, 1, true).translate(0, -0.5, 0), beamMaterial());
-    beam.frustumCulled = false;
-    beam.position.copy(lamp.position);
-    root.add(beam);
-    const spot = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-      bendMaterial(new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.95, 1.1), map: radialTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })),
-    );
-    spot.renderOrder = 2;
-    spot.frustumCulled = false;
-    for (const o of [root, spot]) o.visible = false;
-    return { root, rotor, beacon, strobe, lamp, beam, spot };
-  }
-
   _makeBanner() {
     const root = new THREE.Group();
     const white = std({ color: 0xf2eee8, roughness: 0.5 });
     const red = std({ color: 0xff3d6a, roughness: 0.5 });
     // small prop plane, flying towards +z (towards us)
-    const plane = new THREE.Group();
-    plane.add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 7).translate(0, 0, 0), white));
-    plane.add(new THREE.Mesh(new THREE.BoxGeometry(11, 0.15, 1.5).translate(0, 0.45, 0.8), white));
-    plane.add(new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.12, 0.9).translate(0, 0.2, -3.1), white));
-    plane.add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.5, 1.0).translate(0, 0.9, -3.1), red));
-    plane.add(new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.3, 7.02), red)); // stripe
-    const prop = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.15, 0.08), std({ color: 0x222228 }));
-    prop.position.z = 3.6;
-    plane.add(prop);
+    const { group: plane, prop } = makePropPlane(white, red);
     root.add(plane);
     // tow rope + banner trailing behind (towards -z)
     const rope = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 14).translate(0, 0, -3.5 - 7), std({ color: 0x333333 }));
@@ -256,46 +186,7 @@ export class SkyLife {
       this.star.material.opacity = env;
     }
 
-    this._updateHeli(c, D, t, beat);
     this._updateBanner(D, t, beat);
-  }
-
-  _updateHeli(c, D, t, beat) {
-    const h = this.heli;
-    const [b0, b1] = this.heliBeats;
-    const on = beat > b0 && beat < b1;
-    const p = this.heliPath;
-    const s = p.s0 + p.v * (c.ts - p.tIn);
-    const rel = s - D;
-    h.root.visible = h.spot.visible = on && rel > -30 && rel < 460;
-    if (!h.root.visible) return;
-    const x = 12 * Math.sin(t * 0.13) + 4 * Math.sin(t * 0.37);
-    const y = 52 + 3 * Math.sin(t * 0.4);
-    h.root.position.set(x, y, -rel);
-    h.root.rotation.set(-0.08, Math.sin(t * 0.13) * 0.25, Math.sin(t * 0.21) * 0.06); // modelled nose to -z (ahead), slight lean
-    h.rotor.rotation.y = t * 38;
-    h.beacon.material.opacity = Math.sin(t * 4.2) > 0.4 ? 1 : 0.1;
-    const sp = (t * 1.1) % 1;
-    h.strobe.material.opacity = sp < 0.04 || (sp > 0.1 && sp < 0.14) ? 1 : 0;
-    for (const m of [h.beacon, h.strobe, h.lamp]) m.quaternion.copy(h.root.quaternion).invert(); // face the camera roughly
-    // beam target: sweeps the road just behind the helicopter; when we get close it locks onto us
-    const sweepX = Math.sin(t * 0.55) * 7;
-    const sweepS = s - 22 + Math.sin(t * 0.31) * 8;
-    const lock = smooth(-rel, -90, -25); // 0 far, 1 when we're right under it
-    const tx = THREE.MathUtils.lerp(sweepX, c.playerX ?? 0, lock);
-    const tsd = THREE.MathUtils.lerp(sweepS, D + 3, lock);
-    const target = this._v.set(tx, 0.05, D - tsd);
-    h.spot.position.copy(target);
-    h.spot.scale.setScalar(9 + 2 * lock);
-    h.spot.material.opacity = 0.55;
-    // aim the cone (in heli-local space) from the lamp to the target
-    h.root.updateMatrixWorld();
-    const lampW = this._q.copy(h.lamp.position).applyMatrix4(h.root.matrixWorld);
-    const dir = target.clone().sub(lampW);
-    const len = dir.length();
-    const local = dir.normalize().transformDirection(h.root.matrixWorld.clone().invert());
-    h.beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), local);
-    h.beam.scale.set(1, len, 1);
   }
 
   _updateBanner(D, t, beat) {

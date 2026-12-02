@@ -78,7 +78,8 @@ html, body {
   opacity: 0;
   text-shadow: 0 0 18px rgba(255, 79, 163, 0.55);
 }
-#cinema .title.end { bottom: auto; top: calc(11vh + 4vh); }
+/* end credits: top centre, over the sky between the Ferris wheel (left) and the town (right) */
+#cinema .title.end { bottom: auto; top: calc(11vh + 3vh); left: 50%; transform: translateX(-50%); text-align: center; }
 #cinema .t-artist { font-size: clamp(12px, 1.6vw, 18px); letter-spacing: 0.32em; text-transform: uppercase; opacity: 0.8; }
 #cinema .t-name { font-size: clamp(26px, 5vw, 60px); font-weight: 300; letter-spacing: 0.04em; margin: 4px 0 6px; }
 #cinema .t-remix { font-size: clamp(11px, 1.3vw, 14px); letter-spacing: 0.18em; opacity: 0.6; }
@@ -96,3 +97,54 @@ html, body {
   pointer-events: none;
 }
 .hidden { display: none; }
+
+/* live news inset (fx/NewsCam.js): the WebGL picture is drawn in this box, the rest is DOM on top */
+#news {
+  position: fixed;
+  top: max(12px, 2.2vw);
+  right: max(12px, 2.2vw);
+  width: clamp(240px, 38vw, 620px);
+  aspect-ratio: 16 / 9;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  display: none;
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  font-family: 'Segoe UI', Roboto, sans-serif;
+  color: #fff;
+  overflow: hidden;
+}
+#news.on { display: block; }
+#news .news-live {
+  position: absolute; top: 8px; left: 8px;
+  background: #d8182c; padding: 2px 7px; border-radius: 2px;
+  font-size: clamp(9px, 1vw, 12px); font-weight: 800; letter-spacing: 0.08em;
+}
+#news .news-live .clock { margin-left: 0.5em; font-variant-numeric: tabular-nums; opacity: 0.9; }
+#news .news-live .dot {
+  display: inline-block; width: 0.55em; height: 0.55em; margin-right: 0.4em; border-radius: 50%;
+  background: #fff; vertical-align: 0.05em; animation: news-blink 1s steps(2) infinite;
+}
+@keyframes news-blink { 50% { opacity: 0; } }
+#news .news-bug {
+  position: absolute; top: 8px; right: 8px; font-size: clamp(9px, 1vw, 12px); font-weight: 800;
+  letter-spacing: 0.06em; opacity: 0.85; text-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+}
+#news .news-bug b { color: #ff4fa3; margin-left: 2px; }
+#news .news-ticker {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 1.7em; overflow: hidden;
+  background: rgba(10, 12, 30, 0.85); border-top: 2px solid #ff4fa3;
+  font-size: clamp(9px, 1vw, 12px); font-weight: 700; line-height: 1.7em; white-space: nowrap;
+}
+#news .news-run { display: inline-block; padding-left: 100%; animation: news-run 28s linear infinite; }
+/* phones: the sky stays clear except while we're on air */
+@media (pointer: coarse) { #news { width: clamp(200px, 34vw, 380px); } }
+@keyframes news-run { to { transform: translateX(-100%); } }
+
+/* warm look (look.js): the start screen, the title and the beat flash follow the sodium palette */
+body.warm .overlay { background: radial-gradient(ellipse at center, rgba(50, 28, 10, 0.55), rgba(4, 4, 8, 0.92)); }
+body.warm #startBtn:not(:disabled) { background: #f0923a; box-shadow: 0 0 28px rgba(240, 146, 58, 0.55); }
+body.warm .edit button.on { background: rgba(240, 146, 58, 0.9); }
+body.warm #cinema .flash { background: #ffe2b8; }
+body.warm #cinema .title { text-shadow: 0 0 18px rgba(255, 160, 67, 0.5); }

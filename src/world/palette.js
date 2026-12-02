@@ -1,5 +1,7 @@
+import { WARM } from '../look.js';
+
 // Palette taken from the track cover (hot pink + white) over a deep night blue.
-export const PALETTE = {
+const NEON = {
   skyTop: 0x050817,
   skyMid: 0x1a1040,
   horizon: 0xff5fa2,
@@ -13,3 +15,22 @@ export const PALETTE = {
   silhouette: 0x07060f,
   playerBody: 0xd9dbe6,
 };
+
+// Warm look (?look=warm): the same roles in sodium / amber over a neutral deep-blue night. The keys keep
+// their names (neonPink = "the accent glow"), so every consumer just follows the look.
+const WARM_PALETTE = {
+  skyTop: 0x03060f,
+  skyMid: 0x0e1730,
+  horizon: 0xff9a55,
+  fog: 0x111522,
+  ground: 0x0b0c10,
+  asphalt: 0x17171b,
+  neonPink: 0xffa043,
+  neonSoft: 0xffc98a,
+  white: 0xfff4e4,
+  cyan: 0xfff1d6,
+  silhouette: 0x07070a,
+  playerBody: 0xe8dcc4,
+};
+
+export const PALETTE = WARM ? WARM_PALETTE : NEON;

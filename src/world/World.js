@@ -20,6 +20,8 @@ import {
   radialTexture,
   neon,
   setGlow,
+  crease,
+  CREASE_HARD,
 } from './Factories.js';
 
 import { LANES, LANE_W, ROAD_HALF, laneX, AHEAD, BEHIND, STRIP_LEN, hash, PropRow } from './road.js';
@@ -88,7 +90,9 @@ export class World {
     this.skyLife = new SkyLife(this, map);
     this.birds = new Birds(this, map);
     // shadow casters / receivers (see render/Shadows.js)
-    for (const row of [this.palms, this.lamps, this.reflectors, this.powerLines.poles, this.locRows.rails]) for (const m of row.meshes) m.castShadow = true;
+    // only the big things cast (palms, lamp posts, poles): thin rails and reflector posts only scattered
+    // noise over the parapet and the road
+    for (const row of [this.palms, this.lamps, this.powerLines.poles]) for (const m of row.meshes) m.castShadow = true;
     // (glow / transparent pieces — light pools, signs, glass — don't cast: a flat pool would shadow the ground)
     for (const lot of [this.startLot, this.endLot]) {
       lot.traverse((o) => {
@@ -385,6 +389,10 @@ export class World {
     // the painted light pools under the lamps are replaced by real (analytic) lamp light on everything
     this.lampHeads.meshes[1].visible = false;
 
+    // lane markings are painted by the road shader now (they take light, shadows and reflections with
+    // the asphalt); the instanced dashes stay as data only
+    this.dashes.meshes[0].visible = false;
+
     // roadside reflector posts: dense, close to the road -> sense of speed
     const rp = makeReflectorParts();
     this.reflectors = new PropRow({
@@ -455,7 +463,7 @@ export class World {
           const mesh = o?.isMesh ? o : o?.children.find((c) => c.isMesh);
           return mesh ? mesh.geometry.clone().applyMatrix4(mesh.matrixWorld) : null;
         };
-        const body = geo('Parapet_Body');
+        const body = crease(geo('Parapet_Body'), CREASE_HARD); // one tone per face, the same on every block
         const light = geo('Parapet_Light');
         if (body) {
           this.edges.meshes[0].geometry = body;
@@ -467,7 +475,7 @@ export class World {
           this.edges.meshes[1].geometry = light;
         }
         // railing on the parapet (cliff edge, bridge): posts + lower tube (metal, AO) and the top rail
-        const rPost = geo('Rail_Post');
+        const rPost = crease(geo('Rail_Post'), CREASE_HARD);
         const rBar = geo('Rail_Bar');
         if (rPost && rBar) {
           rBar.deleteAttribute('color');
@@ -477,7 +485,7 @@ export class World {
           rails.meshes[1].geometry = rBar;
         }
         // street lamp: pole + arm + housing in one (metal, AO), the lens is the glowing head
-        const pole = geo('Lamp_Pole');
+        const pole = crease(geo('Lamp_Pole'), CREASE_HARD);
         const lens = geo('Lamp_Head');
         if (pole && lens) {
           lens.deleteAttribute('color');

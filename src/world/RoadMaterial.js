@@ -6,12 +6,14 @@ import { patchBend } from '../render/bend.js';
 import { PALETTE } from './palette.js';
 import { onTheme, themed } from '../theme.js';
 
-// The lamps' reflections are the main light on the road (long streaks on wet asphalt), so they're long,
-// bright and show up even when the road is only damp; a touch stronger in the warm theme.
+// Wet look: darker asphalt, glossy puddles (sky reflections) and the parapet neon glowing in the wet.
+// No painted lamp streaks: the street lamps light the road through render/stylize.js like everything else.
 
 export function makeRoadMaterial() {
   const mat = new THREE.MeshStandardMaterial({ color: PALETTE.asphalt, roughness: 0.78, metalness: 0.0 });
-  mat.defines = { ST_NO_LIFT: '' }; // no palette lift (render/stylize.js): the wet asphalt darkens itself
+  // no palette lift (render/stylize.js): the wet asphalt darkens itself; no painted sky either (the
+  // puddles have their own lamp reflections)
+  mat.defines = { ST_NO_LIFT: '', ST_NO_PAINT: '' };
   const uniforms = {
     uD: { value: 0 },
     uWet: { value: 0 },
@@ -63,36 +65,41 @@ export function makeRoadMaterial() {
         float pn = rn(rp * vec2(0.22, 0.07) + 7.0) * 0.7 + rn(rp * vec2(0.9, 0.3)) * 0.3;
         float edge = smoothstep(7.5, 9.0, abs(rp.x));
         float puddle = smoothstep(0.6, 0.66, pn + 0.12 * track + 0.15 * edge) * smoothstep(0.02, 0.4, uWet);
-        diffuseColor.rgb *= (0.82 + 0.3 * tone + 0.1 * (grain - 0.5)) * (1.0 - 0.14 * track) * (1.0 - 0.18 * patchA);
+        // calm asphalt for the toon look: one soft tone variation, faint tracks, no patches or speckle
+        diffuseColor.rgb *= (0.92 + 0.12 * tone + 0.03 * (grain - 0.5)) * (1.0 - 0.06 * track);
         diffuseColor.rgb *= 1.0 - 0.35 * uWet;           // wet asphalt is darker
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.4, puddle);
-        // neon in the wet: long vertical reflections of the street lamps (they stretch towards us)
-        // and a soft glow of the edge neon, strongest in the puddles
-        float refl = 0.0;
-        for (int sd = 0; sd < 2; sd++) {
-          float side = sd == 0 ? 1.0 : -1.0;
-          float off = sd == 0 ? 0.0 : 16.0;
-          float sl = (floor((rp.y - off) / 32.0) + 1.0) * 32.0 + off;  // next lamp ahead of this point
-          float along = sl - rp.y;                                      // 0..32 m before the lamp
-          float across = rp.x - side * 8.6;
-          refl += exp(-across * across / 0.35) * exp(-along / uRefl.y);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55, puddle);
+        // lane markings, painted into the asphalt: 4 dashed dividers (3.2 m dash every 9 m), anti-aliased;
+        // they take the same light, shadows and reflections as the road
+        float dash;
+        {
+          float ax = abs(rp.x);
+          float dx = min(abs(ax - 1.8), abs(ax - 5.4));
+          float fx = max(fwidth(rp.x), 1e-3);
+          float fy = max(fwidth(rp.y), 1e-3);
+          float fs = mod(rp.y + 1.6, 9.0);
+          dash = (1.0 - smoothstep(0.08 - fx, 0.08 + fx, dx)) * smoothstep(-fy, fy, fs) * (1.0 - smoothstep(3.2 - fy, 3.2 + fy, fs));
+          dash *= 1.0 - 0.5 * smoothstep(0.5, 3.0, fx * 30.0); // far dashes melt into the asphalt (no shimmer)
         }
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.57) * (1.0 - 0.3 * uWet), dash);
+        // and a soft glow of the edge neon, strongest in the puddles
         float edgeGlow = exp(-pow(abs(rp.x) - 9.2, 2.0) / 0.6);
-        vec3 wetLight = (uLampCol * refl * uRefl.x * uLamps + uEdgeCol * edgeGlow * 0.35) * (uRefl.z + uWet * 0.35 + puddle);`,
+        vec3 wetLight = uEdgeCol * edgeGlow * 0.35 * (uRefl.z + uWet * 0.35 + puddle);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor + (grain - 0.5) * 0.12 - 0.15 * track - 0.1 * patchA, 0.05, 1.0);
         roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.75, uWet);
-        roughnessFactor = mix(roughnessFactor, 0.17, puddle); // glossy, but no laser-sharp moon glints`,
+        roughnessFactor = mix(roughnessFactor, 0.32, puddle); // wet sheen, but no glassy mirror next to a satin car
+        roughnessFactor = mix(roughnessFactor, 0.6, dash);`,
       );
   };
   // add the reflections as emission
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh) => {
     prev(sh);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += wetLight;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += wetLight + vec3(0.025) * dash;'); // + faint retro-reflective markings
   };
   mat.customProgramCacheKey = () => 'road';
   return mat;

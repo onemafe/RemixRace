@@ -50,13 +50,13 @@ const shader = {
     uInkWidth: { value: 1.0 }, // outline offset, CSS pixels
     uInkEdge: { value: new THREE.Vector2(0.04, 0.22) }, // relative depth step: no line -> full line
     uInkFade: { value: new THREE.Vector2(18, 110) }, // metres: full lines -> no lines
-    uToon: { value: 0.38 }, // 0 = smooth shading, 1 = hard terraces
+    uToon: { value: 0 }, // 0 = smooth shading, 1 = hard terraces (off: the tones come from the lighting)
     uToonStep: { value: 1.0 }, // terrace height, stops
     uToonSoft: { value: 0.28 }, // terrace edge softness (0.05 hard .. 0.5 none)
     uContrast: { value: 0.94 }, // log contrast around mid grey
     uLookSat: { value: 0.94 }, // overall saturation
     uVignette: { value: 0.55 },
-    uGrain: { value: 0.11 },
+    uGrain: { value: 0 }, // off: in a toon image grain only reads as dithering
     // theme colours (set by onTheme)
     uShadowTint: { value: new THREE.Vector3(1, 1, 1) },
     uHighTint: { value: new THREE.Vector3(1, 1, 1) },

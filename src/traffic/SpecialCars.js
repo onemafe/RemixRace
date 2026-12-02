@@ -252,7 +252,7 @@ export function buildSpecialModels(scene, max = 8) {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.count = 0;
     mesh.castShadow = shadow;
-    mesh.receiveShadow = shadow;
+    mesh.receiveShadow = false; // no self-shadowing on cars
     mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     scene.add(mesh);
     return mesh;

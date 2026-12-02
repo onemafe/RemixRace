@@ -3,7 +3,19 @@
 // Conventions for Blender exports: 1 unit = 1 m, +Y up, object faces -Z (forward), pivot on the ground
 // at the object's centre.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// Toon shading needs flat faces to *be* flat: the Blender exports smooth normals across bevels and
+// neighbouring panels (auto-smooth 35-50 deg), so a flat door or parapet face carries normals tilted by
+// up to ~30 deg, and under the 3-tone light (grazing moonlight above all) that tilt breaks into dark
+// wedges, a different tone on every block. Re-split the normals at a lower crease angle: faces meeting
+// at a sharper angle get their own normals (one tone per panel), gentle curves stay smooth.
+export const CREASE_VEHICLE = 16; // flat panels, gentle body curves stay smooth
+export const CREASE_HARD = 15; // concrete, poles, rails, gantries
+export function crease(geometry, degrees) {
+  if (!geometry?.attributes?.normal || geometry.attributes.position.count > 60000) return geometry;
+  return toCreasedNormals(geometry, THREE.MathUtils.degToRad(degrees));
+}
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bendMaterial } from '../render/bend.js';
 import { PALETTE } from './palette.js';
@@ -49,7 +61,7 @@ export function createMaterials() {
   neon.edge = glowMat(PALETTE.neonPink, 1); // instanced, brightness per segment
   neon.lampHead = glowMat(PALETTE.neonSoft, 1); // instanced, flashes on off-beat hats
   neon.white = glowMat(PALETTE.white, 0.85);
-  neon.tail = glowMat(0xff1a24, 1.9); // plain red tail lights
+  neon.tail = glowMat(0xff1a24, 6); // red tail lights: bright enough to bloom, like every light source
   neon.reflector = glowMat('reflector', 1); // roadside posts
   neon.sign = glowMat('accent', 3.0);
   neon.window = glowMat('window', 1.2);
@@ -171,8 +183,9 @@ export function loadModel(url, target) {
       root.traverse((o) => {
         if (!o.isMesh) return;
         o.frustumCulled = false;
+        o.geometry = crease(o.geometry, CREASE_VEHICLE);
         o.castShadow = true;
-        o.receiveShadow = true;
+        o.receiveShadow = false; // cars don't shadow themselves (stripes on low-poly bodies); the tones model them
         const fix = (m) => {
           if (m.name.startsWith('Glow_')) {
             if (GLOW_BY_NAME[m.name]) return GLOW_BY_NAME[m.name]();
@@ -194,12 +207,14 @@ export function loadModel(url, target) {
             m.envMapIntensity = 0.9; // chrome trim stays shiny (exhausts, handles, bumper strip)
             return bendMaterial(m);
           }
+          // car paint and glass are the glossy class (render/stylize.js): lacquer that reflects the sky and
+          // picks up a crisp highlight under every lamp, so the car shines at least as much as the wet road
           if (m.isMeshStandardMaterial) {
             const glass = m.name.startsWith('Glass');
-            m.roughness = Math.max(m.roughness, glass ? 0.65 : 0.5); // no pin-point lamp glints on the glass
-            m.metalness = Math.min(m.metalness, glass ? 0.2 : 0.15);
-            if ('clearcoat' in m) m.clearcoat = Math.min(m.clearcoat, 0.15);
-            m.envMapIntensity = 0.55;
+            m.roughness = glass ? 0.12 : THREE.MathUtils.clamp(m.roughness, 0.22, 0.4);
+            m.metalness = Math.min(m.metalness, glass ? 0.2 : 0.3);
+            if ('clearcoat' in m) m.clearcoat = Math.min(m.clearcoat, 0.3);
+            m.envMapIntensity = 1;
           }
           return bendMaterial(m);
         };
@@ -256,7 +271,7 @@ export function loadParts(file) {
           if (!o.isMesh) return;
           const m = o.material;
           if (m.isMeshStandardMaterial) m.envMapIntensity = 0.55;
-          out[o.name] = { geometry: o.geometry.clone().applyMatrix4(o.matrixWorld), material: bendMaterial(m) };
+          out[o.name] = { geometry: crease(o.geometry.clone().applyMatrix4(o.matrixWorld), CREASE_HARD), material: bendMaterial(m) };
         });
         resolve(out);
       },
@@ -313,10 +328,12 @@ export function makeTrafficVehicle(prefix, color, { tail = 0.25, strip = 0 } = {
         const o = gltf.scene.getObjectByName(`${prefix}_${part}`);
         const src = o?.isMesh ? o : o?.children.find((c) => c.isMesh);
         if (!src) continue;
-        const geo = src.geometry.clone().applyMatrix4(src.matrixWorld);
+        let geo = src.geometry.clone().applyMatrix4(src.matrixWorld);
         if (part === 'Tail' || part === 'Strip') geo.deleteAttribute('color');
+        else geo = crease(geo, CREASE_VEHICLE);
         const mesh = new THREE.Mesh(geo, m);
-        mesh.castShadow = mesh.receiveShadow = part === 'Body' || part === 'Dark';
+        mesh.castShadow = part === 'Body' || part === 'Dark';
+        mesh.receiveShadow = false; // no self-shadowing on cars
         mesh.frustumCulled = false;
         g.add(mesh);
       }

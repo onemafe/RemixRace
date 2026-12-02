@@ -3,6 +3,7 @@
 // covering only ~70 m ahead, so the map stays sharp. Casters and receivers are both evaluated in the
 // unbent world space, so the world-bend shader doesn't misplace the shadows.
 import * as THREE from 'three';
+import { look } from './stylize.js';
 
 export class Shadows {
   constructor(renderer, scene, quality = 'high') {
@@ -20,8 +21,8 @@ export class Shadows {
     cam.near = 1;
     cam.far = 120;
     this.light.shadow.bias = -0.0006;
-    this.light.shadow.normalBias = 0.03;
-    this.light.shadow.radius = 3;
+    this.light.shadow.normalBias = 0.05;
+    this.light.shadow.radius = 1.5; // small filter: the toon edge (render/stylize.js) does the rest
     scene.add(this.light, this.light.target);
     // from the moon's side, ahead and to the left: shadows fall back towards the camera and to the right,
     // long enough to read (they also block the street-lamp light, see render/stylize.js)
@@ -56,5 +57,6 @@ export class Shadows {
     this.light.position.set(tx + d.x * 60, d.y * 60, tz + d.z * 60);
     if (color) this.light.color.copy(color);
     this.light.intensity = intensity;
+    this.light.shadow.intensity = look.shadow; // shadows keep part of the light: a mid tone, not black
   }
 }

@@ -16,7 +16,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bendMaterial } from '../render/bend.js';
-import { glowMat, makeShadowMaterial } from '../world/Factories.js';
+import { glowMat, makeShadowMaterial, crease, CREASE_VEHICLE } from '../world/Factories.js';
 import { LANES, laneX, AHEAD, BEHIND, hash } from '../world/road.js';
 import { SPECIAL, surfaceAt, buildSpecialModels, PARTY_CONES } from './SpecialCars.js';
 import { ch } from '../theme.js';
@@ -347,7 +347,7 @@ export class Traffic {
         const geo = (name) => {
           const o = gltf.scene.getObjectByName(name);
           const mesh = o?.isMesh ? o : o?.children.find((c) => c.isMesh);
-          return mesh ? mesh.geometry.clone().applyMatrix4(mesh.matrixWorld) : null;
+          return mesh ? crease(mesh.geometry.clone().applyMatrix4(mesh.matrixWorld), CREASE_VEHICLE) : null; // one tone per panel
         };
         const paint = bendMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, metalness: 0.25, vertexColors: true }));
         // white: the dark pieces carry their colours (glass, rubber, chrome, plates) in the vertex colours
@@ -366,7 +366,7 @@ export class Traffic {
             mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
             mesh.count = 0;
             mesh.castShadow = part === 'body' || part === 'dark';
-            mesh.receiveShadow = part === 'body';
+            mesh.receiveShadow = false; // no self-shadowing on cars
             if (part !== 'dark') mesh.setColorAt(0, new THREE.Color());
             this.scene.add(mesh);
             parts[part] = mesh;

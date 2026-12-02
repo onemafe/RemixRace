@@ -5,6 +5,7 @@
 import { look } from '../render/stylize.js';
 import { glowUniforms } from '../world/LampGlow.js';
 import { skyLook } from '../world/Clouds.js';
+import { skyFogUniforms } from '../render/bend.js';
 
 const KEY = 'rr.look2';
 
@@ -24,11 +25,15 @@ function knobs(grade) {
     ['Тона света (toon)', ...lk('toon'), 0, 1, 0.01],
     ['Мягкость перехода', ...lk('toonSoft'), 0.02, 0.5, 0.01],
     ['Обхват света (wrap)', ...lk('toonWrap'), 0, 1, 0.01],
+    ['Тона от ближних ламп', ...lk('toonLocal'), 0, 1, 0.01],
+    ['Затемнение у земли', ...lk('contact'), 0, 1, 0.01],
+    ['Затемнение у земли: высота, м', ...lk('contactHeight'), 0.1, 2, 0.05],
     ['Контур-подсветка (rim)', ...lk('rim'), 0, 2, 0.01],
     ['Палитра'],
     ['Минимальная яркость цвета', ...lk('albedoFloor'), 0, 0.15, 0.002],
     ['Насыщенность цвета', ...lk('albedoSat'), 0.5, 2, 0.01],
     ['Сила подъёма', ...lk('albedoLift'), 0, 1, 0.01],
+    ['Запечённое затенение (AO)', ...lk('bakedAO'), 0, 1, 0.01],
     ['Фонари'],
     ['Яркость фонарей', ...lk('lampGain'), 0, 10, 0.1],
     ['Радиус света, м', ...lk('lampRange'), 8, 40, 0.5],
@@ -36,9 +41,19 @@ function knobs(grade) {
     ['Кольца в пятне (шаг)', ...lk('lampBand'), 0, 1, 0.01],
     ['Блики от фонарей', ...lk('lampSpec'), 0, 3, 0.05],
     ['Тени гасят фонари', ...lk('lampShadow'), 0, 1, 0.01],
+    ['Сила теней', ...lk('shadow'), 0, 1, 0.01],
+    ['Чёткость края теней', ...lk('shadowCrisp'), 0, 1, 0.01],
     ['Ореол: размер, м', ...uni(glowUniforms, 'uHalo', 'x'), 0, 10, 0.1],
     ['Ореол: яркость', ...uni(glowUniforms, 'uHalo', 'y'), 0, 3, 0.05],
     ['Конусы в дождь: яркость', ...uni(glowUniforms, 'uCone', 'y'), 0, 1, 0.01],
+    ['Глянец (кузов, стекло)'],
+    ['Чёткий блик', ...lk('paintSpec'), 0, 1, 0.01],
+    ['Яркость блика', ...lk('paintSpecGain'), 0, 10, 0.1],
+    ['Отражение неба', ...lk('paintSky'), 0, 1, 0.01],
+    ['Линия горизонта', ...lk('paintHorizon'), 0, 5, 0.05],
+    ['Дальние планы'],
+    ['Дымка слоями', ...uni(skyFogUniforms, 'uFogLayers', 'x'), 0, 1, 0.01],
+    ['Число слоёв', ...uni(skyFogUniforms, 'uFogLayers', 'y'), 2, 8, 1],
     ['Свечение'],
     ['Неон отбойников', ...lk('neon'), 0, 2, 0.01],
     ['Блум: сила', ...lk('bloom'), 0, 2, 0.01],

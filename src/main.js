@@ -16,7 +16,7 @@ import { Traffic } from './traffic/Traffic.js';
 import { BassRoll } from './traffic/BassRoll.js';
 import { LightTrails } from './fx/LightTrails.js';
 import { createGradePass } from './render/GradePass.js';
-import { elev } from './render/bend.js';
+import { elev, skyFogUniforms } from './render/bend.js';
 import { Shadows } from './render/Shadows.js';
 import { Spray, Fireworks, Exhaust } from './fx/Particles.js';
 import { Lightning } from './fx/Lightning.js';
@@ -115,7 +115,7 @@ const headlights = new THREE.SpotLight(0xeef2ff, 30, 70, 0.42, 0.6, 1.5);
 headlights.position.set(0, 0.7, -2.0);
 headlights.target.position.set(0, 0, -30);
 car.add(headlights, headlights.target);
-window.__rr = { scene, world, renderer, camera, composer, conductor, map, rig, elev, heli, look, lookUniforms }; // debug handle
+window.__rr = { scene, world, renderer, camera, composer, conductor, map, rig, elev, heli, look, lookUniforms, skyFogUniforms }; // debug handle
 
 // Penalty for hitting a car: no death, the music muffles and the world loses its colour, then both
 // recover over ~2 s. Repeated hits stack up to the maximum.

@@ -64,6 +64,9 @@ export const skyFogUniforms = {
   uSkyHor: { value: new THREE.Color() },
   uSkyGlow: { value: 1 },
   uMistMix: { value: 0 }, // 0 = pure sky colour, 1 = flat fog colour (inside the cliff clouds)
+  // painted depth: each object takes its haze from its own distance, rounded to a few layers, so far
+  // things sit in flat planes like a painted backdrop (big surfaces like the ground keep the smooth haze)
+  uFogLayers: { value: new THREE.Vector2(0.75, 4) }, // amount, number of layers
 };
 
 const PATCH = /* glsl */ `
@@ -91,12 +94,28 @@ const FOG_FRAG = /* glsl */ `
 #ifdef USE_FOG
   {
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+    {
+      float fo = smoothstep( fogNear, fogFar, vObjDepth ) * uFogLayers.y;
+      float layered = ( floor( fo ) + smoothstep( 0.3, 0.7, fract( fo ) ) ) / uFogLayers.y;
+      float small = 1.0 - smoothstep( 10.0, 40.0, abs( vFogDepth - vObjDepth ) ); // a compact object
+      small *= smoothstep( 150.0, 220.0, vObjDepth ); // only the far backdrop: nearby rows of props never step per block
+      fogFactor = mix( fogFactor, layered, uFogLayers.x * small );
+    }
     vec3 fd = normalize( vFogDir );
     float fh = fd.y;
     vec3 skyc = mix( uSkyMid, uSkyTop, smoothstep( 0.05, 0.55, fh ) );
     skyc = mix( skyc, uSkyHor * uSkyGlow, pow( 1.0 - clamp( abs( fh ) * 4.0, 0.0, 1.0 ), 3.0 ) * 0.55 );
     gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( skyc, fogColor, uMistMix ), fogFactor );
   }
+#endif
+`;
+
+// depth of the object's own origin (per instance for instanced meshes)
+const OBJ_DEPTH = /* glsl */ `
+#ifdef USE_INSTANCING
+  vObjDepth = - ( modelViewMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).z;
+#else
+  vObjDepth = - ( modelViewMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).z;
 #endif
 `;
 
@@ -107,13 +126,13 @@ export function patchBend(shader) {
   const lit = shader.fragmentShader.includes('#include <lights_fragment_end>');
   if (lit) Object.assign(shader.uniforms, cloudUniforms);
   shader.vertexShader =
-    'uniform vec2 uBend;\nvarying vec3 vFogDir;\nvarying vec3 vCloudW;\n' +
+    'uniform vec2 uBend;\nvarying vec3 vFogDir;\nvarying vec3 vCloudW;\nvarying float vObjDepth;\n' +
     ELEV_GLSL +
     shader.vertexShader
       .replace('#include <project_vertex>', PATCH)
-      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvFogDir = transpose( mat3( viewMatrix ) ) * mvPosition.xyz;');
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvFogDir = transpose( mat3( viewMatrix ) ) * mvPosition.xyz;\n' + OBJ_DEPTH);
   shader.fragmentShader =
-    'uniform vec3 uSkyTop, uSkyMid, uSkyHor;\nuniform float uSkyGlow, uMistMix;\nvarying vec3 vFogDir;\nvarying vec3 vCloudW;\n' +
+    'uniform vec3 uSkyTop, uSkyMid, uSkyHor;\nuniform float uSkyGlow, uMistMix;\nuniform vec2 uFogLayers;\nvarying vec3 vFogDir;\nvarying vec3 vCloudW;\nvarying float vObjDepth;\n' +
     (lit ? CLOUD_GLSL : '') +
     shader.fragmentShader.replace('#include <fog_fragment>', FOG_FRAG).replace('#include <lights_fragment_end>', CLOUD_SHADOW_FRAG);
   if (lit) patchStylize(shader); // toon light, street lamps, rim (render/stylize.js)

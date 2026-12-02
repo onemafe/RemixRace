@@ -181,7 +181,7 @@ export class Clouds {
       this._p.normalize();
       out.set(this._p.x, this._p.y, this._p.z, 1);
     });
-    u.uBeamI.value = c.beamLevel * (0.25 + c.pulse * 0.9) * 1.4;
+    u.uBeamI.value = c.beamLevel * (0.25 + c.pulse * 0.9) * 0.45; // soft: light in the air never blooms
 
     // sun shadows: only once the sun is up and actually lighting the ground
     cloudUniforms.uCloudShadow.value = 0.6 * THREE.MathUtils.smoothstep(day, 0.25, 0.8) * (keyLight.intensity > 0.3 ? 1 : keyLight.intensity / 0.3);

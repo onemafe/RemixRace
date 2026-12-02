@@ -79,22 +79,36 @@ const frag = /* glsl */ `
 
     if (side.x > 0.5 && side.x < 1.5) {
       if (beyond < 0.0) {
-        col = beyond > -side.z ? uSand * (1.0 + uDay * 3.0 * sunShade) : col;
+        // the beach: pale (moonlit) sand, darker where the waves wet it, so the shore reads at night
+        if (beyond > -side.z) {
+          col = uSand * (1.0 + uDay * 3.0 * sunShade);
+          col *= mix(0.62, 1.0, smoothstep(-2.5, -6.0, beyond)); // wet sand by the water
+        }
         // surf: foam lines rolling up the beach
         if (side.z > 0.0) {
           float wave = fract(uTime * 0.18 + noise(vec2(s * 0.03, 1.0)) * 0.6);
           float reach = -wave * 4.0;
           float foam = smoothstep(0.6, 0.0, abs(beyond - reach)) * (1.0 - wave);
-          col += vec3(0.85, 0.9, 1.0) * foam * 0.35;
+          col += vec3(0.85, 0.9, 1.0) * foam * 0.45;
         }
       } else {
         // water reflects the sky: darker underfoot, horizon colour towards the distance
         float far = smoothstep(20.0, 360.0, vDepth);
         vec3 refl = mix(mix(uSkyTop, uSkyMid, 0.6), uSkyHor, far * far);
         float ripple = fbm(vec2(vP.x * 0.12 + uTime * 0.25, s * 0.05 - uTime * 0.15));
-        col = mix(uWater, refl, 0.35 + 0.45 * far) * (0.75 + 0.5 * ripple) * (1.0 - 0.35 * uCloudShadow * cloud);
-        // shoreline foam
-        col += vec3(0.8, 0.88, 1.0) * smoothstep(1.5, 0.0, beyond) * (0.15 + 0.25 * sin(uTime * 2.0 + s * 0.2) * sin(uTime * 2.0 + s * 0.2));
+        col = mix(uWater, refl, 0.5 + 0.4 * far) * (0.8 + 0.45 * ripple) * (1.0 - 0.35 * uCloudShadow * cloud);
+        // painted wave crests: short pale dashes in rows parallel to the shore, rolling in towards it
+        // (rows every 9 m, wobbling along the shore, broken into dashes; they fade into the distance)
+        float u = beyond + 2.5 * noise(vec2(s * 0.035, vP.x * 0.02)) + uTime * 1.6;
+        float band = fract(u / 9.0);
+        float bw = fwidth(u / 9.0) * 1.5 + 0.004;
+        float crest = smoothstep(bw, 0.0, abs(band - 0.5) - 0.045);
+        float dash = step(0.56, noise(vec2(s * 0.09 + floor(u / 9.0) * 13.7, floor(u / 9.0) * 3.1)));
+        vec3 crestCol = mix(uSkyHor, uGlint, 0.25) * 1.25 + 0.04;
+        col = mix(col, crestCol, crest * dash * (1.0 - smoothstep(30.0, 320.0, vDepth)) * 0.65);
+        // shoreline foam: a steady white line where the water meets the land, breathing a little
+        float shore = smoothstep(1.2, 0.0, beyond);
+        col = mix(col, vec3(0.86, 0.9, 1.0) * (0.55 + 0.25 * uDay), shore * (0.55 + 0.25 * sin(uTime * 1.7 + s * 0.15)));
         // moon / sun path: glints along the light's azimuth
         vec2 rel = vXZ - uCam.xz;
         float az = atan(rel.x, -rel.y);
@@ -164,8 +178,8 @@ export class Ground {
         uSkyHor: { value: new THREE.Color() },
         uDay: { value: 0 },
         uLand: { value: new THREE.Color(PALETTE.ground) },
-        uSand: { value: new THREE.Color(0x1b1328) },
-        uWater: { value: new THREE.Color(0x03081c) },
+        uSand: { value: new THREE.Color(0x3a2a40) }, // moonlit sand: lighter than the land, so the beach reads
+        uWater: { value: new THREE.Color(0x0a1830) }, // deep blue: the sky reflected on top of it
         uValley: { value: new THREE.Color(0x04040b) },
         uGlint: { value: new THREE.Color(0xffd2ea) },
         uCam: { value: new THREE.Vector3() },

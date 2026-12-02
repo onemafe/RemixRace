@@ -18,13 +18,14 @@ import { bendMaterial } from '../render/bend.js';
 import { glowMat, radialTexture } from './Factories.js';
 import { makeYacht, danceLights, makeTrain, makeViaduct, TRAIN } from './BridgeLife.js';
 import { makePropPlane } from './SkyLife.js';
-import { col } from '../look.js';
 
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 
 // ---------------------------------------------------------------- timing (song beats)
 const CLIFF_TRAIN = [78, 106]; // overtakes us over these beats
+const TRAIN_X = 30; // viaduct across the valley, right of the road (was 54 m: too far to read)
+const TRAIN_Y = 0;
 const GLIDERS = [
   { pass: 98, x: 34, y: 24, side: 1 }, // over the valley on the serpentine
   { pass: 168, x: -48, y: 30, side: -1 }, // over the sea along the coast
@@ -72,7 +73,7 @@ function makeGlider() {
   const lines = [];
   const N = 9;
   const R = 5.2;
-  const cols = [col(0xff4fa3), 0xf4f0f6, col(0x3de8ff)];
+  const cols = [0xff4fa3, 0xf4f0f6, 0xffb347]; // canopy paint (fixed)
   for (let i = 0; i < N; i++) {
     const a = THREE.MathUtils.lerp(-1.05, 1.05, (i + 0.5) / N); // around the arc, 0 = top
     const cell = new THREE.BoxGeometry(1.22, 0.28, 2.6).rotateZ(-a).translate(Math.sin(a) * R, Math.cos(a) * R, 0);
@@ -125,13 +126,14 @@ export class Vignettes {
 
     // ---- cliff train on a tall viaduct across the valley (right)
     const cliff = biomes.byId('cliff');
-    this.viaduct = makeViaduct(54, -2, cliff.s0 - 60, cliff.s1 + 60, 80);
+    // close enough to read the cars (30 m out, deck level with the road so it clears the parapet)
+    this.viaduct = makeViaduct(TRAIN_X, TRAIN_Y, cliff.s0 - 60, cliff.s1 + 60, 80);
     for (const m of this.viaduct.meshes) this.root.add(m);
     this.cliffRange = [cliff.s0 - 600, cliff.s1 + 300];
     const tr = makeTrain();
     this.train = tr.group;
     this.trainWin = tr.winMat;
-    this.train.position.set(54, -2, 0);
+    this.train.position.set(TRAIN_X, TRAIN_Y, 0);
     this.root.add(this.train);
 
     // ---- paragliders (one model, two appearances)

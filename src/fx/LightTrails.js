@@ -3,7 +3,7 @@
 // history of (distance, x) and draw two ribbons through it.
 import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
-import { col } from '../look.js';
+import { ch } from '../theme.js';
 
 const N = 48; // segments per ribbon
 const MAX_LEN = 70; // metres at full streak
@@ -41,7 +41,7 @@ export class LightTrails {
       scene.add(m);
       return m;
     });
-    this.color = new THREE.Color(col(0xff4fa3));
+    this.color = ch.accent; // live theme channel (read only)
   }
 
   _xAt(d) {

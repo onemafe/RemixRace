@@ -9,33 +9,58 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bendMaterial } from '../render/bend.js';
-import { glowMat, makeTrafficVehicle, radialTexture } from './Factories.js';
+import { glowMat, loadParts, makeTrafficVehicle, partOf, radialTexture } from './Factories.js';
 import { mountainGeometry } from './Mountains.js';
 import { hash } from './road.js';
-import { css } from '../look.js';
+import { cssOf, isChannel, themedCanvas } from '../theme.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// Solid parts modelled in Blender (tools/blender/build_station.py -> public/models/station.glb): each
+// object is a set of meshes named <Object>_<Material>, modelled round its own origin on the ground.
+// They replace the blocking boxes below once loaded; everything that glows stays here.
+function loadStationModels(onLoad) {
+  new GLTFLoader().load(
+    `${import.meta.env.BASE_URL}models/station.glb`,
+    (gltf) => {
+      gltf.scene.updateMatrixWorld(true);
+      const groups = {};
+      gltf.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        const name = o.name.split('_')[0] || o.parent?.name.split('_')[0];
+        const m = o.material;
+        if (m.isMeshStandardMaterial) m.envMapIntensity = 0.55;
+        const mesh = new THREE.Mesh(o.geometry.clone().applyMatrix4(o.matrixWorld), bendMaterial(m));
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        (groups[name] ??= new THREE.Group()).add(mesh);
+      });
+      onLoad(groups);
+    },
+    undefined,
+    (e) => console.warn('station models failed, keeping blocking', e),
+  );
+}
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 
+// Sign lettering on a backing. A colour is a light-theme channel name (theme.js) or a fixed CSS colour;
+// themed signs are redrawn when the theme changes.
 function signTexture(lines, w = 512, h = 512, bg = '#101018') {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const g = c.getContext('2d');
-  g.fillStyle = bg;
-  g.fillRect(0, 0, w, h);
-  for (const [text, y, size, color, font] of lines) {
-    g.font = `${font || 800} ${size}px "Segoe UI", system-ui, sans-serif`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.shadowColor = color;
-    g.shadowBlur = 24;
-    g.fillStyle = color;
-    g.fillText(text, w / 2, y);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  return themedCanvas(w, h, (g) => {
+    g.fillStyle = bg;
+    g.fillRect(0, 0, w, h);
+    for (const [text, y, size, colour, font] of lines) {
+      const color = isChannel(colour) ? cssOf(colour) : colour;
+      g.font = `${font || 800} ${size}px "Segoe UI", system-ui, sans-serif`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.shadowColor = color;
+      g.shadowBlur = 24;
+      g.fillStyle = color;
+      g.fillText(text, w / 2, y);
+    }
+  });
 }
 
 // fluorescent tube switching on at beat b0: a few stutters, then steady
@@ -67,6 +92,8 @@ export function makeGasStation(mats, PARK_X, map) {
     parent.add(o);
     return o;
   };
+  const blk = []; // blocking that the Blender models replace
+  const bbox = (...a) => (blk.push(box(...a)), blk[blk.length - 1]);
 
   // guitar notes of the intro switch the station on
   const G = map.data.guitar.map((e) => e.b);
@@ -78,9 +105,9 @@ export function makeGasStation(mats, PARK_X, map) {
 
   // ------------------------------------------------------------------ canopy
   const cx = X + 3.2;
-  for (const dx of [-4.5, 4.5]) for (const dz of [-6, 6]) box(white, 0.5, 5.2, 0.5, cx + dx, 2.6, dz);
-  box(white, 14, 0.7, 17, cx, 5.55, 0);
-  box(red, 14.1, 0.32, 17.1, cx, 5.45, 0);
+  for (const dx of [-4.5, 4.5]) for (const dz of [-6, 6]) bbox(white, 0.5, 5.2, 0.5, cx + dx, 2.6, dz);
+  bbox(white, 14, 0.7, 17, cx, 5.55, 0);
+  bbox(red, 14.1, 0.32, 17.1, cx, 5.45, 0);
   // fluorescent panels, each its own material so they can switch on one by one
   const panels = [];
   for (const dx of [-3.2, 0, 3.2]) {
@@ -111,7 +138,7 @@ export function makeGasStation(mats, PARK_X, map) {
       per.push({ x: ax + (bx - ax) * f, z: az + (bz - az) * f, along: bx !== ax ? 'x' : 'z', len: len / n });
     }
   }
-  const contourMat = glowMat(0xff4fa3, 1);
+  const contourMat = glowMat('accent', 1);
   const contour = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.07, 0.07), contourMat, per.length * 2);
   const dm = new THREE.Object3D();
   per.forEach((p, i) => {
@@ -129,24 +156,27 @@ export function makeGasStation(mats, PARK_X, map) {
   // pump islands with two pumps each (screens glow), a bin at the end of each island
   const screen = glowMat(0x7fe3ff, 1.1);
   const binMat = std({ color: 0x2a3a34, roughness: 0.6, metalness: 0.3 });
-  for (const ix of [X + 2.3, X + 6.6]) {
-    box(concrete, 1.2, 0.22, 9, ix, 0.11, 0);
-    for (const dz of [-2.4, 2.4]) {
-      box(white, 0.7, 1.8, 1.0, ix, 1.1, dz);
-      box(red, 0.72, 0.35, 1.02, ix, 1.85, dz);
+  const ISLANDS = [X + 2.3, X + 6.6];
+  const PUMP_Z = [-2.4, 2.4];
+  for (const ix of ISLANDS) {
+    bbox(concrete, 1.2, 0.22, 9, ix, 0.11, 0);
+    for (const dz of PUMP_Z) {
+      bbox(white, 0.7, 1.8, 1.0, ix, 1.1, dz);
+      bbox(red, 0.72, 0.35, 1.02, ix, 1.85, dz);
       box(screen, 0.74, 0.28, 0.5, ix, 1.4, dz);
-      box(dark, 0.08, 0.6, 0.08, ix + 0.4, 1.0, dz + 0.3); // nozzle
+      bbox(dark, 0.08, 0.6, 0.08, ix + 0.4, 1.0, dz + 0.3); // nozzle
     }
     const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.25, 0.85, 10), binMat);
     bin.position.set(ix, 0.65, -3.9);
     st.add(bin);
+    blk.push(bin);
   }
 
   // ------------------------------------------------------------------ shop
   const shopX = X + 16;
   const front = shopX - 4.53;
-  box(std({ color: 0x3a3442, roughness: 0.8 }), 9, 4.4, 18, shopX, 2.2, 2);
-  box(std({ color: 0x24202c, roughness: 0.7 }), 9.3, 0.5, 18.3, shopX, 4.6, 2); // roof trim
+  bbox(std({ color: 0x3a3442, roughness: 0.8 }), 9, 4.4, 18, shopX, 2.2, 2);
+  bbox(std({ color: 0x24202c, roughness: 0.7 }), 9.3, 0.5, 18.3, shopX, 4.6, 2); // roof trim
   const win = glowMat(0xffe2b8, 0.9);
   for (const dz of [1.6, 4.7, 7.8]) box(win, 0.06, 2.0, 2.4, front, 1.6, dz);
   box(glowMat(0xffffff, 1), 0.06, 2.2, 1.4, front, 1.15, -1.4); // door
@@ -156,7 +186,7 @@ export function makeGasStation(mats, PARK_X, map) {
   box(shelf, 0.6, 1.0, 2.2, front + 0.9, 0.5, 7.8); // counter
   const fridge = glowMat(0x9fe8ff, 0.7);
   box(fridge, 0.06, 1.6, 2.0, front + 3.4, 1.2, 4.7);
-  const signTex = signTexture([['24/7  CAFE', 128, 150, css('#ff5fa8')]], 1024, 256);
+  const signTex = signTexture([['24/7  CAFE', 128, 150, 'accent']], 1024, 256);
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.75), bendMaterial(new THREE.MeshBasicMaterial({ map: signTex, color: new THREE.Color(2, 2, 2) })));
   sign.position.set(front - 0.05, 3.7, 4.7);
   sign.rotation.y = -Math.PI / 2;
@@ -175,7 +205,7 @@ export function makeGasStation(mats, PARK_X, map) {
     box(glowMat(col, 1.4), 0.04, 1.3, 0.8, front - 0.87, 1.15, dz);
     box(glowMat(0xffffff, 0.9), 0.04, 0.12, 0.8, front - 0.87, 1.88, dz);
   }
-  const iceTex = signTexture([['ICE', 128, 150, css('#8fd8ff')]], 512, 256, '#e8eef6');
+  const iceTex = signTexture([['ICE', 128, 150, '#6fb8e0']], 512, 256, '#e8eef6');
   box(std({ color: 0xe8eef6, roughness: 0.4 }), 0.85, 1.15, 1.8, front - 0.5, 0.58, 10.0);
   const ice = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.6), bendMaterial(new THREE.MeshBasicMaterial({ map: iceTex, color: new THREE.Color(1.3, 1.3, 1.3) })));
   ice.position.set(front - 0.94, 0.75, 10.0);
@@ -198,7 +228,7 @@ export function makeGasStation(mats, PARK_X, map) {
     ['FUEL', 70, 70, '#ffffff'],
     ['92   58.90', 190, 62, '#ffcf5a', 700],
     ['95   63.40', 290, 62, '#ffcf5a', 700],
-    ['DT   67.10', 390, 62, css('#7fe3ff'), 700],
+    ['DT   67.10', 390, 62, '#ffffff', 700],
   ], 512, 460);
   box(white, 0.4, 7, 0.4, X - 4.5, 3.5, 16);
   const pylonMat = bendMaterial(new THREE.MeshBasicMaterial({ map: pylonTex, color: new THREE.Color(0.5, 0.5, 0.5) }));
@@ -263,6 +293,10 @@ export function makeGasStation(mats, PARK_X, map) {
     pineMesh.setMatrixAt(k, dm.matrix);
   });
   st.add(pineMesh);
+  loadParts('firstpart.glb').then((parts) => {
+    const spruce = partOf(parts, 'Spruce_Pine'); // the Blender spruce (tools/blender/build_firstpart.py)
+    if (spruce) Object.assign(pineMesh, { geometry: spruce.geometry, material: spruce.material });
+  });
   const peakMat = std({ color: 0x3a4466, roughness: 0.95, flatShading: true, vertexColors: true });
   for (const [x, z, h, w, k] of [[-60, 150, 90, 150, 0], [40, 190, 130, 190, 1], [140, 140, 80, 140, 2], [-150, 210, 120, 170, 1], [90, 260, 150, 220, 0]]) {
     const m = new THREE.Mesh(mountainGeometry(k), peakMat);
@@ -330,6 +364,23 @@ export function makeGasStation(mats, PARK_X, map) {
   st.add(dripLines);
 
   st.traverse((o) => (o.frustumCulled = false));
+
+  // swap the blocking for the Blender models
+  loadStationModels((G) => {
+    for (const o of blk) o.removeFromParent();
+    const put = (group, x, z) => {
+      if (!group) return;
+      const g = group.clone();
+      g.position.set(x, 0, z);
+      st.add(g);
+    };
+    put(G.Canopy, cx, 0);
+    put(G.Shop, shopX, 2);
+    for (const ix of ISLANDS) {
+      put(G.Island, ix, 0);
+      for (const dz of PUMP_Z) put(G.Pump, ix, dz);
+    }
+  });
 
   // ------------------------------------------------------------------ update
   const col = new THREE.Color();

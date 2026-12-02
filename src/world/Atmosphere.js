@@ -5,22 +5,24 @@ import * as THREE from 'three';
 import { fogUniforms } from '../render/fog.js';
 import { skyFogUniforms } from '../render/bend.js';
 import { neon, setGlow } from './Factories.js';
-import { WARM } from '../look.js';
+import { theme, ch } from '../theme.js';
+import { look } from '../render/stylize.js';
 
 const C = (hex) => new THREE.Color(hex);
 
-// keyframes by beat
-const NEON_KEYS = [
-  { b: 0, top: 0x03051a, mid: 0x101a48, hor: 0x5b2bbd, hemiS: 0x4a5cff, hemiG: 0x0a0614, hemiI: 0.6, key: 0xaab8ff, keyI: 0.08, stars: 1 },
-  { b: 128, top: 0x030822, mid: 0x0c2452, hor: 0x2a73c4, hemiS: 0x3f8cff, hemiG: 0x06101a, hemiI: 0.65, key: 0xb0d0ff, keyI: 0.08, stars: 1 },
-  { b: 192, top: 0x080d36, mid: 0x262c74, hor: 0x8d47c4, hemiS: 0x6a5cff, hemiG: 0x0c0818, hemiI: 0.7, key: 0xc0b8ff, keyI: 0.08, stars: 0.85 },
-  { b: 256, top: 0x0e1748, mid: 0x3a3784, hor: 0xe8608e, hemiS: 0x8a6cff, hemiG: 0x140a1c, hemiI: 0.75, key: 0xffb8d0, keyI: 0.12, stars: 0.6 },
+// Sky keyframes by beat, one set per light theme (src/theme.js); the sky is the crossfade of both.
+// pink: a deep-blue night with a mauve glow low on the horizon (the toon reference: blue sky, clouds lit
+//       pink), then the pink dawn
+const PINK_KEYS = [
+  { b: 0, top: 0x03051a, mid: 0x101a44, hor: 0x5a3a72, hemiS: 0x5a64b0, hemiG: 0x140a12, hemiI: 0.6, key: 0xb8c0f0, keyI: 0.08, stars: 1 },
+  { b: 128, top: 0x030822, mid: 0x0e2250, hor: 0x3a4a86, hemiS: 0x5a74b8, hemiG: 0x100a10, hemiI: 0.65, key: 0xb8ccf4, keyI: 0.08, stars: 1 },
+  { b: 192, top: 0x070c30, mid: 0x222a66, hor: 0x7a4a86, hemiS: 0x6a6cb0, hemiG: 0x140a14, hemiI: 0.7, key: 0xc8bce8, keyI: 0.08, stars: 0.85 },
+  { b: 256, top: 0x0c1544, mid: 0x34337a, hor: 0xd8608e, hemiS: 0x8070c0, hemiG: 0x1c0c18, hemiI: 0.75, key: 0xffb8d0, keyI: 0.12, stars: 0.6 },
   { b: 352, top: 0x253a86, mid: 0x8656a6, hor: 0xff9466, hemiS: 0xb08cff, hemiG: 0x2a1424, hemiI: 0.8, key: 0xffc49a, keyI: 0.7, stars: 0.25 },
   { b: 420, top: 0x4f95dc, mid: 0xe7a6bd, hor: 0xffcf86, hemiS: 0xa8ccff, hemiG: 0x3a2630, hemiI: 1.05, key: 0xffd6a6, keyI: 1.2, stars: 0 },
   { b: 520, top: 0x67b2ee, mid: 0xf6c9c2, hor: 0xffecbe, hemiS: 0xb8d8ff, hemiG: 0x40302c, hemiI: 1.15, key: 0xffe2b8, keyI: 1.35, stars: 0 },
 ];
-// warm look: a plain deep-blue night (no violet), a faint orange town glow low on the horizon, then the
-// same dawn
+// warm: a plain deep-blue night, a faint orange town glow low on the horizon, then a peach dawn
 const WARM_KEYS = [
   { b: 0, top: 0x02040c, mid: 0x0b1530, hor: 0x3a3550, hemiS: 0x5a6a9a, hemiG: 0x140c06, hemiI: 0.6, key: 0xb8c4e0, keyI: 0.08, stars: 1 },
   { b: 128, top: 0x02060f, mid: 0x0c1c3a, hor: 0x2f4468, hemiS: 0x5a78a8, hemiG: 0x120c08, hemiI: 0.65, key: 0xc0d0ec, keyI: 0.08, stars: 1 },
@@ -30,19 +32,21 @@ const WARM_KEYS = [
   { b: 420, top: 0x4f8fd0, mid: 0xe0b0a0, hor: 0xffcf86, hemiS: 0xa8c4e8, hemiG: 0x3a2818, hemiI: 1.05, key: 0xffd6a6, keyI: 1.2, stars: 0 },
   { b: 520, top: 0x67b2ee, mid: 0xf2d0b8, hor: 0xffecbe, hemiS: 0xb8d8ff, hemiG: 0x40302c, hemiI: 1.15, key: 0xffe2b8, keyI: 1.35, stars: 0 },
 ];
-const KEYS = (WARM ? WARM_KEYS : NEON_KEYS).map((k) => ({ ...k, top: C(k.top), mid: C(k.mid), hor: C(k.hor), hemiS: C(k.hemiS), hemiG: C(k.hemiG), key: C(k.key) }));
+const prep = (keys) => keys.map((k) => ({ ...k, top: C(k.top), mid: C(k.mid), hor: C(k.hor), hemiS: C(k.hemiS), hemiG: C(k.hemiG), key: C(k.key) }));
+const KEYS_P = prep(PINK_KEYS);
+const KEYS_W = prep(WARM_KEYS);
 
-// neon edge / lamp colour per location
-const NEON_BIOME = {
-  boulevard: [0xff4fa3, 0xff9ccf],
-  cliff: [0x9a6bff, 0xd2c2ff],
+// road-edge light / street-lamp colour per location and theme: pink accents with warm lamps (not
+// everything pink), or the sodium / amber family; each place a shade apart
+const PINK_BIOME = {
+  boulevard: [0xff4fa3, 0xffc6a0],
+  cliff: [0xff6fae, 0xffd6b4],
   tunnel: [0xff8a3d, 0xffc08a],
-  coast: [0x3de8ff, 0xb0f6ff],
-  bridge: [0x5dffc8, 0xfff1c9],
+  coast: [0xff5f9e, 0xffd0a8],
+  bridge: [0xff9ccf, 0xfff1c9],
   downtown: [0xff3d9a, 0xffd27a],
   beach: [0xffa26b, 0xffe0b0],
 };
-// warm look: road lights and lamps stay in the sodium / amber family, each place a shade apart
 const WARM_BIOME = {
   boulevard: [0xffa043, 0xffc98a],
   cliff: [0xffb35a, 0xffd9a0],
@@ -52,14 +56,26 @@ const WARM_BIOME = {
   downtown: [0xff7a35, 0xffd27a],
   beach: [0xffa26b, 0xffe0b0],
 };
-const BIOME_NEON = WARM ? WARM_BIOME : NEON_BIOME;
+const _bc = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
+// [edge, lamp] of a location for the current theme mix
+function biomeColors(id) {
+  const p = PINK_BIOME[id] ?? PINK_BIOME.boulevard;
+  const w = WARM_BIOME[id] ?? WARM_BIOME.boulevard;
+  _bc[0].set(p[0]).lerp(_bc[2].set(w[0]), theme.k);
+  _bc[1].set(p[1]).lerp(_bc[2].set(w[1]), theme.k);
+  return _bc;
+}
 
 const MOON = { az0: -0.16, el0: 0.2, az1: 0.5, el1: -0.07, b1: 400 }; // drifts right and sets
 const SUN = { az: -0.3, el0: -0.12, el1: 0.13, b0: 320, b1: 511 }; // rises over the sea (left)
 const R = 780;
 
 const tmp = {};
-for (const k of ['top', 'mid', 'hor', 'hemiS', 'hemiG', 'key']) tmp[k] = new THREE.Color();
+const tmpW = {};
+for (const k of ['top', 'mid', 'hor', 'hemiS', 'hemiG', 'key']) {
+  tmp[k] = new THREE.Color();
+  tmpW[k] = new THREE.Color();
+}
 
 export class Atmosphere {
   constructor(world, renderer) {
@@ -67,8 +83,8 @@ export class Atmosphere {
     this.renderer = renderer;
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this._frame = 0;
-    this._edge = new THREE.Color(BIOME_NEON.boulevard[0]);
-    this._lamp = new THREE.Color(BIOME_NEON.boulevard[1]);
+    this._edge = biomeColors('boulevard')[0].clone();
+    this._lamp = biomeColors('boulevard')[1].clone();
     this._lastD = 0;
     this.sunDir = new THREE.Vector3();
     this.moonDir = new THREE.Vector3();
@@ -80,18 +96,33 @@ export class Atmosphere {
     return this.w.map ? this.w.map.S(b) : b;
   }
 
-  _sample(beat) {
+  // sky keys at this beat for one theme's set, into out (colours) + returned scalars
+  _sampleSet(KEYS, beat, out) {
     let i = 0;
     while (i < KEYS.length - 2 && beat >= KEYS[i + 1].b) i++;
     const a = KEYS[i];
     const b = KEYS[i + 1];
     let f = THREE.MathUtils.clamp((this._S(beat) - this._S(a.b)) / (this._S(b.b) - this._S(a.b)), 0, 1);
     f = f * f * (3 - 2 * f);
-    for (const k of Object.keys(tmp)) tmp[k].copy(a[k]).lerp(b[k], f);
+    for (const k of Object.keys(out)) out[k].copy(a[k]).lerp(b[k], f);
     return {
       hemiI: THREE.MathUtils.lerp(a.hemiI, b.hemiI, f),
       keyI: THREE.MathUtils.lerp(a.keyI, b.keyI, f),
       stars: THREE.MathUtils.lerp(a.stars, b.stars, f),
+    };
+  }
+
+  // both themes' skies, crossfaded by the theme mix
+  _sample(beat) {
+    const p = this._sampleSet(KEYS_P, beat, tmp);
+    const m = theme.k;
+    if (m <= 0) return p;
+    const w = this._sampleSet(KEYS_W, beat, tmpW);
+    for (const k of Object.keys(tmp)) tmp[k].lerp(tmpW[k], m);
+    return {
+      hemiI: THREE.MathUtils.lerp(p.hemiI, w.hemiI, m),
+      keyI: THREE.MathUtils.lerp(p.keyI, w.keyI, m),
+      stars: THREE.MathUtils.lerp(p.stars, w.stars, m),
     };
   }
 
@@ -165,19 +196,22 @@ export class Atmosphere {
     // glints on the water follow whichever light is up
     const gu = w.ground.mat.uniforms;
     gu.uMoonAz.value = sel > 0 ? SUN.az : maz;
-    gu.uGlint.value.set(sel > 0 ? 0xffd9a0 : WARM ? 0xfff0dc : 0xffe6f4);
+    if (sel > 0) gu.uGlint.value.set(0xffd9a0);
+    else gu.uGlint.value.copy(ch.glint);
     gu.uSkyMid.value.copy(tmp.mid);
     gu.uSkyHor.value.copy(tmp.hor);
     gu.uSkyTop.value.copy(tmp.top);
     gu.uDay.value = sunUp;
 
     // neon colour per location, eased by distance
-    const nb = BIOME_NEON[w.biomes.at(D + 40).id] ?? BIOME_NEON.boulevard;
-    const nk = dD > 200 ? 1 : 1 - Math.exp(-dD / 90);
-    this._edge.lerp(tmpCol.set(nb[0]), nk);
-    this._lamp.lerp(tmpCol.set(nb[1]), nk);
+    const nb = biomeColors(w.biomes.at(D + 40).id);
+    // eased by distance; a theme switch while paused (dD = 0) snaps, so it shows at once
+    const nk = dD > 200 || this._themeK !== theme.k ? 1 : 1 - Math.exp(-dD / 90);
+    this._themeK = theme.k;
+    this._edge.lerp(nb[0], nk);
+    this._lamp.lerp(nb[1], nk);
     neon.edge.userData.baseColor.copy(this._edge);
-    setGlow(neon.edge, 1);
+    setGlow(neon.edge, 2 * look.neon); // the parapet lamps are small: brighter than the old strips
     neon.lampHead.userData.baseColor.copy(this._lamp);
     setGlow(neon.lampHead, 1);
     neon.lampPool.userData.baseColor.copy(this._lamp);
@@ -195,7 +229,6 @@ export class Atmosphere {
   }
 }
 
-const tmpCol = new THREE.Color();
 function dirFrom(az, el, out) {
   return out.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
 }

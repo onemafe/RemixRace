@@ -16,7 +16,6 @@ import * as THREE from 'three';
 import { bendMaterial, BEND_GLSL, bendUniforms } from '../render/bend.js';
 import { radialTexture } from '../world/Factories.js';
 import { laneX } from '../world/road.js';
-import { col } from '../look.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
@@ -106,7 +105,7 @@ export class HeliChase {
     const root = new THREE.Group();
     const body = std({ color: 0xe9e8f0, metalness: 0.3, roughness: 0.4 });
     const dark = std({ color: 0x15161e, metalness: 0.5, roughness: 0.4 });
-    const band = std({ color: col(0xff4fa3), metalness: 0.2, roughness: 0.4, emissive: 0x5a0f35 });
+    const band = std({ color: 0xff4fa3, metalness: 0.2, roughness: 0.4, emissive: 0x5a0f35 });
     root.add(
       new THREE.Mesh(new THREE.SphereGeometry(1.6, 12, 8).scale(1, 0.9, 1.5), body), // cabin
       new THREE.Mesh(new THREE.BoxGeometry(3.25, 0.35, 2.2).translate(0, -0.25, 0), band), // channel colours

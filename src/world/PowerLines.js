@@ -6,7 +6,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BEND_GLSL, bendUniforms } from '../render/bend.js';
 import { fogUniforms } from '../render/fog.js';
 import { PALETTE } from './palette.js';
+import { ch } from '../theme.js';
 import { ROAD_HALF, AHEAD, BEHIND, STRIP_LEN, PropRow } from './road.js';
+import { loadParts, partOf } from './Factories.js';
 
 export const SPAN = 45; // metres between poles
 export const PHASE = 22; // poles at s = PHASE + k * SPAN (keeps them clear of the start parking stall)
@@ -50,7 +52,9 @@ const wireFrag = /* glsl */ `
   varying float vS;
   void main() {
     for (int i = 0; i < 4; i++) if (vS > uGaps[i].x && vS < uGaps[i].y) discard;
-    vec3 c = vec3(0.015, 0.012, 0.03) + uColor * uGlow;
+    // a wire right by the camera (the serpentine swings them overhead) would bloom into a wide band:
+    // its glow fades in over the first metres
+    vec3 c = vec3(0.015, 0.012, 0.03) + uColor * uGlow * smoothstep(4.0, 30.0, vDepth);
     float f = smoothstep(uFogNear, uFogFar, vDepth);
     gl_FragColor = vec4(mix(c, uFog, f), 1.0);
   }`;
@@ -89,7 +93,7 @@ export class PowerLines {
             uSpan: { value: SPAN },
             uPhase: { value: PHASE },
             uSeed: { value: si * 4 + li },
-            uColor: { value: new THREE.Color(li < 2 ? PALETTE.neonSoft : PALETTE.white) },
+            uColor: { value: li < 2 ? ch.accentSoft : new THREE.Color(PALETTE.white) }, // the low pair: theme channel
             ...fogUniforms,
             uGlow: { value: 0 },
             uGaps: { value: gaps[si] },
@@ -112,8 +116,8 @@ export class PowerLines {
     arms.translate(0, 8.9, 0);
     const armGeo = mergeGeometries([arms, arm2]);
     this.poles = new PropRow({
-      parts: [pole, armGeo],
-      materials: [mats.pole, mats.pole],
+      parts: [pole, armGeo, new THREE.BufferGeometry()],
+      materials: [mats.pole, mats.pole, mats.pole],
       max: 2 * 14,
       spacing: SPAN,
       variants: 2,
@@ -127,6 +131,16 @@ export class PowerLines {
       },
     });
     for (const m of this.poles.meshes) scene.add(m);
+    // the Blender pole (firstpart.glb): wood (pole + cross-arms), steel (braces, pegs, pins), ceramic
+    // insulators
+    loadParts('firstpart.glb').then((parts) => {
+      ['Wood', 'Metal', 'Ceramic'].forEach((m, k) => {
+        const p = partOf(parts, `Pole_${m}`);
+        if (!p) return;
+        this.poles.meshes[k].geometry = p.geometry;
+        this.poles.meshes[k].material = p.material;
+      });
+    });
 
     // route every pluck to a wire: pitch -> level, alternate sides
     map.data.guitar.forEach((e, k) => {

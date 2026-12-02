@@ -23,7 +23,9 @@ export class Shadows {
     this.light.shadow.normalBias = 0.03;
     this.light.shadow.radius = 3;
     scene.add(this.light, this.light.target);
-    this.dir = new THREE.Vector3(-0.25, 1, 0.35).normalize();
+    // from the moon's side, ahead and to the left: shadows fall back towards the camera and to the right,
+    // long enough to read (they also block the street-lamp light, see render/stylize.js)
+    this.dir = new THREE.Vector3(-0.35, 0.8, -0.6).normalize();
   }
 
   // mark objects: casters cast, receivers receive (InstancedMesh works too)

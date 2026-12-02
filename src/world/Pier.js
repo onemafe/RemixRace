@@ -9,7 +9,6 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bendMaterial } from '../render/bend.js';
 import { glowMat } from './Factories.js';
-import { col } from '../look.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 
@@ -61,9 +60,9 @@ export function makePier() {
   }
   // a little arcade hut with a striped awning and a neon strip, by the foot of the wheel
   box(std({ color: 0xf3e6d8, roughness: 0.7 }), 8, 3.4, 5, px + 9, PIER.y + 1.95, PIER.z + 8);
-  const awning = std({ color: col(0xff6fae), roughness: 0.6 });
+  const awning = std({ color: 0xff6fae, roughness: 0.6 });
   box(awning, 8.6, 0.25, 1.6, px + 9, PIER.y + 3.6, PIER.z + 5.2).rotation.x = -0.25;
-  const hutNeon = glowMat(0x5ee7ff, 1.6);
+  const hutNeon = glowMat('second', 1.6);
   box(hutNeon, 7.6, 0.12, 0.12, px + 9, PIER.y + 3.85, PIER.z + 5.55);
 
   // ---------------------------------------------------------------- Ferris wheel
@@ -98,7 +97,7 @@ export function makePier() {
     }
   }
   // rim lights: one glow material per colour, so the chase is a handful of material updates
-  const COLS = [col(0xff4fa3), 0xffcf5a, col(0x5ee7ff), col(0x9a6bff)];
+  const COLS = ['accent', 0xffcf5a, 'second', 'third']; // bulbs: theme channels + a fixed gold
   const bulbMats = COLS.map((c) => glowMat(c, 2));
   const bulb = new THREE.SphereGeometry(0.36, 8, 6);
   for (let k = 0; k < BULBS; k++) {
@@ -119,7 +118,7 @@ export function makePier() {
   // gondolas: hung between the rims, kept upright as the wheel turns. One instanced mesh per part,
   // the cabin colour per instance.
   const N = WHEEL.gondolas;
-  const cabCols = [col(0xff6fae), col(0x5ee7ff), 0xffd27a, col(0x9a6bff)].map((c) => new THREE.Color(c));
+  const cabCols = [0xff8fbf, 0x8fd3c4, 0xffd27a, 0xf3efe6].map((c) => new THREE.Color(c)); // cabin paint (fixed)
   const parts = [
     new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 1.6, 2.4).translate(0, -1.6, 0), std({ color: 0xffffff, roughness: 0.5 }), N), // cabin
     new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 0.2, 2.8).translate(0, -0.7, 0), std({ color: 0xf0ece4, roughness: 0.6 }), N), // roof

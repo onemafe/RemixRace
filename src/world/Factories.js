@@ -7,22 +7,37 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bendMaterial } from '../render/bend.js';
 import { PALETTE } from './palette.js';
-import { WARM, col } from '../look.js';
+import { ch, isChannel, onTheme } from '../theme.js';
 
 // ---------- glow materials ----------
 // Unlit, HDR colour (values > 1 feed the bloom). Works with InstancedMesh.setColorAt, so every
 // instance can have its own brightness (running waves, alternating flashes...).
+// `color` is a fixed colour, or the name of a light-theme channel ('accent', 'window'... see theme.js):
+// then the material follows the theme (its last brightness is kept across a theme change).
+const _bound = [];
 export function glowMat(color, intensity = 1, opts = {}) {
-  color = col(color); // neon hues -> warm ones in the warm look (see look.js)
-  const m = bendMaterial(new THREE.MeshBasicMaterial({ color, ...opts }));
-  m.userData.baseColor = new THREE.Color(color);
+  const role = isChannel(color) ? color : null;
+  const c = role ? ch[role] : new THREE.Color(color);
+  const m = bendMaterial(new THREE.MeshBasicMaterial({ color: c, ...opts }));
+  m.userData.baseColor = c.clone();
   m.userData.base = intensity;
   setGlow(m, intensity);
+  if (role) {
+    m.userData.channel = role;
+    _bound.push(m);
+  }
   return m;
 }
 export function setGlow(m, intensity) {
+  m.userData.glow = intensity;
   m.color.copy(m.userData.baseColor).multiplyScalar(intensity);
 }
+onTheme(() => {
+  for (const m of _bound) {
+    m.userData.baseColor.copy(ch[m.userData.channel]);
+    setGlow(m, m.userData.glow);
+  }
+});
 
 // Glow materials that music drives (see BeatFX / World).
 export const neon = {};
@@ -30,13 +45,14 @@ export const neon = {};
 const std = (opts) => bendMaterial(new THREE.MeshStandardMaterial(opts));
 
 export function createMaterials() {
+  // edge / lamp colours are set every frame by Atmosphere (per location and theme)
   neon.edge = glowMat(PALETTE.neonPink, 1); // instanced, brightness per segment
   neon.lampHead = glowMat(PALETTE.neonSoft, 1); // instanced, flashes on off-beat hats
   neon.white = glowMat(PALETTE.white, 0.85);
-  neon.tail = WARM ? glowMat(0xff1a24, 1.9) : glowMat(PALETTE.neonPink, 4.0); // warm: plain red tail lights
-  neon.reflector = glowMat(0xffd6ea, 1); // roadside posts
-  neon.sign = glowMat(PALETTE.neonPink, 3.0);
-  neon.window = glowMat(0xffb3d9, 1.2);
+  neon.tail = glowMat(0xff1a24, 1.9); // plain red tail lights
+  neon.reflector = glowMat('reflector', 1); // roadside posts
+  neon.sign = glowMat('accent', 3.0);
+  neon.window = glowMat('window', 1.2);
   // light pool under each street lamp (additive), flashes with the lamp head
   neon.lampPool = glowMat(PALETTE.neonSoft, 0.07, {
     map: radialTexture(),
@@ -138,6 +154,15 @@ export function makePlayerCar(mats) {
 // Load a GLB into `target`, replacing its children. Materials named Glow_* become game-driven glow
 // materials (see docs/assets.md); everything else gets the world-bend patch.
 const GLOW_BY_NAME = { Glow_Tail: () => neon.tail };
+// Glow_* names that follow the light theme (theme.js): [channel, brightness]
+const GLOW_CHANNEL = {
+  Glow_Accent: ['accent', 2.2], // the theme's accent: pink / amber
+  Glow_AccentSoft: ['accentSoft', 1.6],
+  Glow_Second: ['second', 1.6], // the theme's white
+  Glow_Window: ['window', 1.2],
+  Glow_Sign: ['accent', 3.0],
+  Glow_Neon: null, // old name of the sill strip: now a chrome trim (see below)
+};
 export function loadModel(url, target) {
   new GLTFLoader().load(
     url,
@@ -151,16 +176,25 @@ export function loadModel(url, target) {
         const fix = (m) => {
           if (m.name.startsWith('Glow_')) {
             if (GLOW_BY_NAME[m.name]) return GLOW_BY_NAME[m.name]();
-            // warm look: no neon strip along the sills, a chrome trim line instead
-            if (WARM && m.name === 'Glow_Neon') return bendMaterial(new THREE.MeshStandardMaterial({ color: 0xd8d2c6, metalness: 0.9, roughness: 0.28 }));
+            const chan = GLOW_CHANNEL[m.name];
+            if (chan) {
+              const g = glowMat(chan[0], chan[1]);
+              g.name = m.name;
+              return g;
+            }
+            // no neon strip along the sills: a chrome trim line
+            if (m.name === 'Glow_Neon') return bendMaterial(new THREE.MeshStandardMaterial({ color: 0xd8d2c6, metalness: 0.9, roughness: 0.28 }));
             // headlights face away from the camera: keep them modest or the bloom glows through the car
             const g = glowMat(m.emissive && m.emissive.getHex() ? m.emissive : m.color, m.name === 'Glow_Head' ? 0.35 : 2.2);
             g.name = m.name;
             return g;
           }
           // matte the Blender PBR a little so the car sits with the rest of the (mostly matte) world
+          if (m.isMeshStandardMaterial && m.name.startsWith('Trim_Chrome')) {
+            m.envMapIntensity = 0.9; // chrome trim stays shiny (exhausts, handles, bumper strip)
+            return bendMaterial(m);
+          }
           if (m.isMeshStandardMaterial) {
-            if (WARM && m.name === 'Body_Pearl') m.color.setRGB(0.8, 0.6, 0.36); // lilac pearl -> cream
             const glass = m.name.startsWith('Glass');
             m.roughness = Math.max(m.roughness, glass ? 0.65 : 0.5); // no pin-point lamp glints on the glass
             m.metalness = Math.min(m.metalness, glass ? 0.2 : 0.15);
@@ -204,6 +238,61 @@ export function loadModel(url, target) {
   );
 }
 
+// Blender model sets (tools/blender/build_*.py): every object is a set of meshes named
+// <Object>_<Material>, modelled round its own origin. loadParts(file) resolves to { meshName: {
+// geometry, material } } (geometry baked to its node transform, loaded once per file and shared);
+// partsGroup() builds one object's meshes as a group. Loads go through THREE.DefaultLoadingManager, so
+// the start button waits for them.
+const _partSets = {};
+export function loadParts(file) {
+  const url = `${import.meta.env.BASE_URL}models/${file}`;
+  _partSets[url] ??= new Promise((resolve) => {
+    new GLTFLoader().load(
+      url,
+      (gltf) => {
+        gltf.scene.updateMatrixWorld(true);
+        const out = {};
+        gltf.scene.traverse((o) => {
+          if (!o.isMesh) return;
+          const m = o.material;
+          if (m.isMeshStandardMaterial) m.envMapIntensity = 0.55;
+          out[o.name] = { geometry: o.geometry.clone().applyMatrix4(o.matrixWorld), material: bendMaterial(m) };
+        });
+        resolve(out);
+      },
+      undefined,
+      (e) => {
+        console.warn('model set failed, keeping blocking:', url, e);
+        resolve({});
+      },
+    );
+  });
+  return _partSets[url];
+}
+// one object of a set as a group; glow(materialSuffix) returns the game's material for Glow* meshes
+// (null: leave the mesh out). Returns null if the set has no such object.
+export function partsGroup(parts, prefix, glow = () => null, { shadows = true } = {}) {
+  const g = new THREE.Group();
+  g.name = prefix;
+  for (const [name, p] of Object.entries(parts)) {
+    if (!name.startsWith(prefix + '_')) continue;
+    const suffix = name.slice(prefix.length + 1);
+    const isGlow = suffix.startsWith('Glow');
+    const material = isGlow ? glow(suffix) : p.material;
+    if (!material) continue;
+    const geometry = isGlow ? p.geometry.clone() : p.geometry;
+    if (isGlow) geometry.deleteAttribute('color');
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.castShadow = mesh.receiveShadow = shadows && !isGlow;
+    mesh.frustumCulled = false;
+    g.add(mesh);
+  }
+  return g.children.length ? g : null;
+}
+// one mesh of a set: { geometry, material } or null
+export const partOf = (parts, name) => parts[name] ?? null;
+
 // Parked vehicle from public/models/traffic.glb (Sedan | Van | Truck, see build_traffic.py) as a plain
 // group: painted body (AO in vertex colours), dark trim, tail lights. Filled in once the GLB loads.
 let _trafficGLB = null;
@@ -216,9 +305,9 @@ export function makeTrafficVehicle(prefix, color, { tail = 0.25, strip = 0 } = {
       gltf.scene.updateMatrixWorld(true);
       const mats = {
         Body: std({ color, roughness: 0.38, metalness: 0.25, vertexColors: true }),
-        Dark: std({ color: 0x1a1b22, roughness: 0.3, metalness: 0.4, vertexColors: true }),
+        Dark: std({ color: 0xffffff, roughness: 0.3, metalness: 0.4, vertexColors: true }), // colours in the vertex colours
         Tail: glowMat(0xff2a4a, tail),
-        Strip: glowMat(0xff9ccf, strip),
+        Strip: glowMat('accentSoft', strip),
       };
       for (const [part, m] of Object.entries(mats)) {
         const o = gltf.scene.getObjectByName(`${prefix}_${part}`);
@@ -264,7 +353,7 @@ function underglowTexture() {
 // Glow pool on the asphalt around the player car (driven by the kick). Not parented to the car, so
 // it stays flat on the road when the car rolls (main.js copies the car's yaw).
 export function makeGlowPool() {
-  neon.pool = glowMat(PALETTE.neonPink, 0.3, {
+  neon.pool = glowMat('accent', 0.3, {
     map: underglowTexture(),
     transparent: true,
     depthWrite: false,
@@ -343,7 +432,7 @@ export function makeSearchlightMaterial() {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     fog: false,
-    uniforms: { uColor: { value: new THREE.Color(col(0xffc6e4)) }, uI: { value: 0 } },
+    uniforms: { uColor: { value: ch.beam }, uI: { value: 0 } }, // live theme channel
     vertexShader: /* glsl */ `
       varying float vH; varying vec3 vN; varying vec3 vV;
       void main() {

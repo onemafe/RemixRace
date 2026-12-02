@@ -9,7 +9,6 @@
 import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
 import { radialTexture } from './Factories.js';
-import { css } from '../look.js';
 
 const smooth = THREE.MathUtils.smoothstep;
 const BANNER_TEXT = 'Я СКОРО ПРИЕДУ';
@@ -62,7 +61,7 @@ function bannerTexture(text) {
   const g = c.getContext('2d');
   g.fillStyle = '#fbf6f0';
   g.fillRect(0, 0, c.width, c.height);
-  g.strokeStyle = css('#ff3d8a');
+  g.strokeStyle = '#ff3d8a';
   g.lineWidth = 10;
   g.strokeRect(14, 14, c.width - 28, c.height - 28);
   g.fillStyle = '#ff2f86';

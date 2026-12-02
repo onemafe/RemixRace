@@ -11,32 +11,29 @@ import { glowMat, loadModel, makeLampParts, makePalmParts, makeParkedCar, makeTr
 import { PALETTE } from './palette.js';
 import { makePier } from './Pier.js';
 import { hash } from './road.js';
-import { col, css } from '../look.js';
+import { cssOf, isChannel, themedCanvas } from '../theme.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 
+// Neon lettering. A colour is a light-theme channel name ('accent', 'second'... see theme.js) or a fixed
+// CSS colour; themed signs are redrawn when the theme changes.
 function neonText(lines, w, h) {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const g = c.getContext('2d');
-  g.clearRect(0, 0, w, h);
-  for (const [text, y, size, color, font] of lines) {
-    g.font = font ?? `italic 800 ${size}px "Segoe Script", "Brush Script MT", "Segoe UI", cursive`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.shadowColor = color;
-    g.shadowBlur = 28;
-    g.fillStyle = color;
-    g.fillText(text, w / 2, y);
-    g.shadowBlur = 0;
-    g.fillStyle = 'rgba(255,255,255,0.85)';
-    g.fillText(text, w / 2, y);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  return themedCanvas(w, h, (g) => {
+    for (const [text, y, size, colour, font] of lines) {
+      const color = isChannel(colour) ? cssOf(colour) : colour;
+      g.font = font ?? `italic 800 ${size}px "Segoe Script", "Brush Script MT", "Segoe UI", cursive`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.shadowColor = color;
+      g.shadowBlur = 28;
+      g.fillStyle = color;
+      g.fillText(text, w / 2, y);
+      g.shadowBlur = 0;
+      g.fillStyle = 'rgba(255,255,255,0.85)';
+      g.fillText(text, w / 2, y);
+    }
+  });
 }
 
 // Facade with a window grid: map = wall + glass, emissiveMap = the windows that are lit.
@@ -67,7 +64,7 @@ function facadeTextures(cols, floors, wall, seed) {
       ga.fillRect(x, y + 44, 40, 8); // sill
       const lit = hash(k + r * 31, Math.floor(seed) & 1023) < 0.32;
       if (lit) {
-        ge.fillStyle = hash(k, r + 7) < 0.5 ? '#ffd9a8' : css('#ffc2d8');
+        ge.fillStyle = hash(k, r + 7) < 0.5 ? '#ffd9a8' : '#ffe6c8';
         ge.fillRect(x + 2, y + 2, 36, 40);
       }
     }
@@ -154,9 +151,9 @@ export function makeEndLot(mats, PARK_X, map) {
   box(steel, D0.w, D0.h, D0.d, D0.x, D0.h / 2, D0.z);
   box(mint, D0.w + 0.1, 1.0, D0.d + 0.1, D0.x, 0.5, D0.z); // pastel base band
   box(roof, D0.w + 0.5, 0.35, D0.d + 0.5, D0.x, D0.h + 0.15, D0.z);
-  const stripe = glowMat(0xff6fae, 1);
+  const stripe = glowMat('accentLight', 1);
   box(stripe, D0.w + 0.12, 0.12, D0.d + 0.12, D0.x, 3.55, D0.z); // neon stripe round the body
-  box(glowMat(0x5ee7ff, 1), D0.w + 0.12, 0.08, D0.d + 0.12, D0.x, 3.3, D0.z);
+  box(glowMat('second', 1), D0.w + 0.12, 0.08, D0.d + 0.12, D0.x, 3.3, D0.z);
   // window band with mullions + interior silhouettes against the warm light
   const winMat = glowMat(0xffd9a8, 1.2);
   box(winMat, D0.w - 1.2, 1.4, 0.05, D0.x, 1.85, front + 0.01);
@@ -179,8 +176,8 @@ export function makeEndLot(mats, PARK_X, map) {
   box(std({ color: 0x8a8790, roughness: 0.9 }), D0.w + 4, 0.14, 2.6, D0.x, 0.07, front + 1.3);
   // rooftop sign
   const signTex = neonText([
-    ['Sunrise', 120, 150, css('#ff4fa3')],
-    ['DINER', 290, 140, css('#5ee7ff'), '900 150px "Segoe UI", system-ui, sans-serif'],
+    ['Sunrise', 120, 150, 'accent'],
+    ['DINER', 290, 140, 'second', '900 150px "Segoe UI", system-ui, sans-serif'],
   ], 1024, 400);
   const signMat = bendMaterial(new THREE.MeshBasicMaterial({ map: signTex, transparent: true, depthWrite: false, color: new THREE.Color(2, 2, 2) }));
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(10, 3.9), signMat);
@@ -189,7 +186,7 @@ export function makeEndLot(mats, PARK_X, map) {
   for (const dx of [-3.5, 3.5]) box(roof, 0.15, 2.2, 0.15, fx(1 + dx), D0.h + 1.2, front - 1.6);
   // pole sign by the road, readable on the way in
   const poleTex = neonText([
-    ['DINER', 110, 120, css('#ff4fa3'), '900 120px "Segoe UI", system-ui, sans-serif'],
+    ['DINER', 110, 120, 'accent', '900 120px "Segoe UI", system-ui, sans-serif'],
     ['open 24h', 250, 90, '#ffd27a'],
   ], 512, 340);
   const poleMat = bendMaterial(new THREE.MeshBasicMaterial({ map: poleTex, transparent: true, depthWrite: false, color: new THREE.Color(2, 2, 2) }));
@@ -250,7 +247,7 @@ export function makeEndLot(mats, PARK_X, map) {
   };
   [
     [68, 40, 14, 60, 7.5, 0xf2bccb, 2, 0x5ec8c0], // motel
-    [65.5, -8, 10, 16, 4.6, 0xf2d27a, 1, col(0xff6fae)], // surf shop
+    [65.5, -8, 10, 16, 4.6, 0xf2d27a, 1, 0xff6fae], // surf shop
     [72, -46, 18, 30, 16, 0xf0ece4, 4, 0x5ec8c0], // deco apartments
     [64.5, -80, 8, 10, 4.2, 0x8fd3c4, 1], // taco stand
     [76, -122, 20, 40, 22, 0xf6cbb0, 6, 0xf0ece4], // apartments
@@ -284,7 +281,7 @@ export function makeEndLot(mats, PARK_X, map) {
   }
 
   // motel sign by the street
-  const motelTex = neonText([['MOTEL', 170, 150, css('#5ee7ff'), '900 150px "Segoe UI", system-ui, sans-serif'], ['vacancy', 330, 90, css('#ff4fa3')]], 512, 420);
+  const motelTex = neonText([['MOTEL', 170, 150, 'second', '900 150px "Segoe UI", system-ui, sans-serif'], ['vacancy', 330, 90, 'accent']], 512, 420);
   const motelMat = bendMaterial(new THREE.MeshBasicMaterial({ map: motelTex, transparent: true, depthWrite: false, color: new THREE.Color(2, 2, 2) }));
   box(roof, 0.35, 10, 0.35, 59.5, 5, 74);
   box(roof, 0.3, 4.2, 5.2, 59.5, 10.5, 74);
@@ -354,7 +351,7 @@ export function makeEndLot(mats, PARK_X, map) {
     box(wood, 0.1, 0.5, 1.8, BW.x + 0.9, 1.0, z);
   }
   // surfboard rack on the boardwalk
-  const boardCols = [col(0xff6fae), col(0x5ee7ff), 0xffd27a, 0xf3f0ea, col(0x9a6bff)];
+  const boardCols = [0xff6fae, 0x6cc7c0, 0xffd27a, 0xf3f0ea, 0xe0507e]; // board paint (fixed)
   box(wood, 0.15, 1.2, 3.4, BW.x - 0.2, 0.9, -24);
   boardCols.forEach((c, k) => {
     const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 1.7, 4, 10).scale(1, 1, 0.18), std({ color: c, roughness: 0.4 }));
@@ -367,8 +364,8 @@ export function makeEndLot(mats, PARK_X, map) {
   const white = std({ color: 0xf0ece4, roughness: 0.7 });
   for (const [dx, dz] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]]) box(white, 0.16, 2.6, 0.16, dx, 1.3, dz, tower);
   box(white, 2.4, 0.15, 2.4, 0, 2.6, 0, tower);
-  box(std({ color: col(0x5ee7ff), roughness: 0.6 }), 2.0, 1.4, 2.0, 0, 3.35, 0, tower);
-  box(std({ color: col(0xff6fae), roughness: 0.6 }), 2.6, 0.18, 2.6, 0, 4.15, 0, tower);
+  box(std({ color: 0x6cc7c0, roughness: 0.6 }), 2.0, 1.4, 2.0, 0, 3.35, 0, tower);
+  box(std({ color: 0xff6fae, roughness: 0.6 }), 2.6, 0.18, 2.6, 0, 4.15, 0, tower);
   box(white, 0.12, 2.2, 3.2, 1.6, 1.2, 0, tower).rotation.z = 0.6; // ramp
   box(std({ color: 0xe0303a, roughness: 0.6 }), 0.04, 0.9, 0.6, 0, 5.1, 0, tower); // flag
   box(white, 0.05, 1.4, 0.05, 0, 4.6, -0.3, tower);

@@ -6,6 +6,7 @@
 // and its base into the pink horizon — no hard silhouettes popping out of the haze.
 import * as THREE from 'three';
 import { CLOUD_GLSL, cloudUniforms } from './cloudField.js';
+import { patchStylize } from './stylize.js';
 
 export const bendUniforms = {
   uBend: { value: new THREE.Vector2(0, 0) }, // x = left/right curve, y = up/down (hills)
@@ -115,6 +116,7 @@ export function patchBend(shader) {
     'uniform vec3 uSkyTop, uSkyMid, uSkyHor;\nuniform float uSkyGlow, uMistMix;\nvarying vec3 vFogDir;\nvarying vec3 vCloudW;\n' +
     (lit ? CLOUD_GLSL : '') +
     shader.fragmentShader.replace('#include <fog_fragment>', FOG_FRAG).replace('#include <lights_fragment_end>', CLOUD_SHADOW_FRAG);
+  if (lit) patchStylize(shader); // toon light, street lamps, rim (render/stylize.js)
 }
 
 export function bendMaterial(material) {

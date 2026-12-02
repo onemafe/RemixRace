@@ -2,9 +2,9 @@
 // and the tunnel portals. All are PropRows placed by road distance, enabled per biome.
 import * as THREE from 'three';
 import { patchBend, bendMaterial } from '../render/bend.js';
-import { glowMat, neon, radialTexture } from './Factories.js';
+import { glowMat, loadParts, neon, partOf, partsGroup, radialTexture } from './Factories.js';
 import { ROAD_HALF, PropRow, hash } from './road.js';
-import { col, WARM } from '../look.js';
+import { ch } from '../theme.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 
@@ -13,7 +13,7 @@ const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 // uWin = overall window level (kick pulse), uHat = some windows flash on the off-beat hats.
 export function makeTowerMaterial() {
   const mat = new THREE.MeshBasicMaterial({ color: 0x0b0a18 });
-  mat.userData.uniforms = { uWin: { value: 1 }, uHat: { value: 0 } };
+  mat.userData.uniforms = { uWin: { value: 1 }, uHat: { value: 0 }, uWinAlt: { value: ch.windowAlt } };
   mat.onBeforeCompile = (sh) => {
     patchBend(sh);
     Object.assign(sh.uniforms, mat.userData.uniforms);
@@ -36,6 +36,7 @@ export function makeTowerMaterial() {
         '#include <common>',
         `#include <common>
         uniform float uWin, uHat;
+        uniform vec3 uWinAlt;
         varying vec3 vLoc; varying vec3 vNrm; flat varying float vId;
         float h21(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }`,
       )
@@ -54,7 +55,7 @@ export function makeTowerMaterial() {
                     * smoothstep(0.3 - aa.y, 0.3 + aa.y, f.y) * smoothstep(0.72 + aa.y, 0.72 - aa.y, f.y);
           float h = h21(cell + vId * 7.31);
           float lit = step(0.74, h);
-          vec3 wc = mix(vec3(1.0, 0.66, 0.5), ${WARM ? 'vec3(1.0, 0.78, 0.42)' : 'vec3(1.0, 0.3, 0.7)'}, step(0.7, h21(cell * 1.7 + vId))); // warm look: no magenta windows
+          vec3 wc = mix(vec3(1.0, 0.66, 0.5), uWinAlt, step(0.7, h21(cell * 1.7 + vId))); // the odd window lit in the theme's tint
           float flash = step(0.94, h) * uHat * 1.2;
           float sharp = win * lit * (0.32 * uWin + flash);
           float avg = 0.21 * 0.26 * 0.32 * uWin;
@@ -74,8 +75,8 @@ export function createLocationProps(world) {
   const concrete = std({ color: 0x17162a, roughness: 0.8 });
   const towerMat = makeTowerMaterial();
   neon.tunnel = glowMat(0xffe4f2, 1);
-  neon.sign = neon.sign || glowMat(0xff4fa3, 3);
-  neon.signCyan = glowMat(0x63e6ff, 1);
+  neon.sign = neon.sign || glowMat('accent', 3);
+  neon.signCyan = glowMat('second', 1);
   const unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const rows = {};
 
@@ -100,20 +101,59 @@ export function createLocationProps(world) {
     },
   });
 
-  // --- guard rails (cliff edge, bridge): posts + a rail that glows on the off-beat hats ---
-  const post = new THREE.BoxGeometry(0.14, 0.8, 0.14).translate(0, 0.4, 0);
-  const rail = new THREE.BoxGeometry(0.12, 0.12, 4.02).translate(0, 0.86, 0);
+  // --- spruces along the mountain road (both sides) and in front of the cliff rocks (left) ---
+  rows.spruces = new PropRow({
+    parts: [new THREE.ConeGeometry(1.6, 6.5, 7).translate(0, 3.25, 0)],
+    materials: [std({ color: 0x14202a, roughness: 0.95 })],
+    max: 4 * 50,
+    spacing: 11,
+    variants: 4,
+    place: (i, v, o) => {
+      const s = i * 11;
+      const b = at(s);
+      const side = v % 2 === 0 ? 1 : -1;
+      const row = v < 2 ? 0 : 1;
+      if (b.id !== 'boulevard' && !(b.id === 'cliff' && side < 0)) return false;
+      if (hash(i, 300 + v) < (row ? 0.35 : 0.5) || world.inLot(s, side)) return false;
+      o.position.x = side * (ROAD_HALF + (b.id === 'cliff' ? 3.6 : 5 + row * 10) + hash(i, 301 + v) * (b.id === 'cliff' ? 1.5 : 7));
+      o.userData.dz = hash(i, 302 + v) * 9;
+      const sc = 0.75 + hash(i, 303 + v) * 0.7;
+      o.scale.set(sc, sc * (0.9 + hash(i, 304 + v) * 0.3), sc);
+      o.rotation.y = hash(i, 305 + v) * 6.28;
+      return true;
+    },
+  });
+  // Blender models (firstpart.glb): the boulder (a unit box, scaled per rock as before) and the spruce
+  loadParts('firstpart.glb').then((parts) => {
+    const rock = partOf(parts, 'Rock_Stone');
+    if (rock) {
+      rows.rocks.meshes[0].geometry = rock.geometry;
+      rows.rocks.meshes[0].material = std({ color: 0x5a5560, roughness: 0.95, vertexColors: !!rock.geometry.attributes.color });
+    }
+    const spruce = partOf(parts, 'Spruce_Pine');
+    if (spruce) {
+      rows.spruces.meshes[0].geometry = spruce.geometry;
+      rows.spruces.meshes[0].material = spruce.material;
+    }
+  });
+
+  // --- guard rails (cliff edge, bridge): a metal railing on top of the road-edge parapet, in the
+  // parapet's 6 m sections and at its position (World.edges); the top rail glows faintly (theme
+  // reflector colour). Blocking boxes until roadside.glb loads (Rail_Post / Rail_Bar, World.js).
+  const post = new THREE.BoxGeometry(0.07, 0.46, 0.07).translate(0, 0.78 + 0.23, 0);
+  const rail = new THREE.BoxGeometry(0.08, 0.08, 6).translate(0, 0.78 + 0.42, 0);
   rows.rails = new PropRow({
     parts: [post, rail],
     materials: [mats.pole, neon.reflector],
-    max: 2 * 120,
-    spacing: 4,
+    max: 2 * 90,
+    spacing: 6,
     variants: 2,
     place: (i, v, o) => {
-      const b = at(i * 4);
+      const b = at(i * 6);
       const side = v === 0 ? 1 : -1;
       if (!b.rail || !b.rail[side > 0 ? 'R' : 'L']) return false;
-      o.position.x = side * (b.id === 'bridge' ? ROAD_HALF + 3.6 : ROAD_HALF + 1.6);
+      o.position.x = side * (ROAD_HALF + 0.32); // = the parapet
+      o.rotation.y = side > 0 ? 0 : Math.PI;
       return true;
     },
   });
@@ -146,7 +186,7 @@ export function createLocationProps(world) {
   });
   const band = (x, y) => new THREE.BoxGeometry(0.12, 0.16, 6.02).translate(x, y, 0);
   const ledMat = glowMat(0xffffff, 1);
-  const BAR_COLS = [col(0xff4fa3), col(0x3de8ff), col(0x9a6bff), 0xffb347].map((h) => new THREE.Color(h));
+  const BAR_COLS = [ch.accent, ch.second, ch.third, new THREE.Color(0xffb347)]; // live channels (read only)
   rows.tunnelLeds = new PropRow({
     parts: [band(-TW + 0.42, 1.3), band(TW - 0.42, 1.3), band(-TW + 0.42, 5.2), band(TW - 0.42, 5.2)],
     materials: [ledMat, ledMat, ledMat, ledMat],
@@ -217,8 +257,8 @@ export function createLocationProps(world) {
     bright: (s, i, v, c) => (hash(i, 93 + v) < 0.5 ? 1.1 + c.pulse * 0.9 : 0.9 + c.hat * 1.2),
   });
   // sign colours: alternate pink / cyan per instance (fixed), multiplied by the bright() value
-  const pink = new THREE.Color(col(0xff4fa3));
-  const cyan = new THREE.Color(col(0x63e6ff));
+  const pink = ch.accent;
+  const cyan = ch.second;
   rows.signs.colorOf = (i, v) => (hash(i, 93 + v) < 0.5 ? pink : cyan);
 
   // --- cliff: banks of cloud drifting across the road (we are up in the clouds) ---
@@ -315,7 +355,17 @@ export function makePortal(rockMat) {
   ring.absellipse(0, 6, OW, 3.6, 0, Math.PI, false);
   ring.lineTo(-OW, -1);
   const ringGeo = new THREE.ExtrudeGeometry(ring, { depth: 1.2, bevelEnabled: false, curveSegments: 18 }).translate(0, 0, 0.2);
-  g.add(new THREE.Mesh(ringGeo, bendMaterial(new THREE.MeshStandardMaterial({ color: 0x6a6878, roughness: 0.8 }))));
+  const ringMesh = new THREE.Mesh(ringGeo, bendMaterial(new THREE.MeshStandardMaterial({ color: 0x6a6878, roughness: 0.8 })));
+  g.add(ringMesh);
+  // the Blender portal facade (firstpart.glb: voussoir ring, headwall, cornice, buttresses, name plate,
+  // wall lamps) replaces the plain ring once loaded
+  const lampMat = glowMat(0xffe6c8, 2.2);
+  loadParts('firstpart.glb').then((parts) => {
+    const facade = partsGroup(parts, 'Portal', () => lampMat);
+    if (!facade) return;
+    ringMesh.removeFromParent();
+    g.add(facade);
+  });
   const lipCurve = new THREE.EllipseCurve(0, 6, OW + 0.2, 3.8, Math.PI, 0, true);
   const lipPts = [new THREE.Vector3(-OW - 0.2, 0, 1.5), ...lipCurve.getPoints(24).map((v) => new THREE.Vector3(v.x, v.y, 1.5)), new THREE.Vector3(OW + 0.2, 0, 1.5)];
   const lip = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lipPts), 60, 0.12, 6), neon.edge);

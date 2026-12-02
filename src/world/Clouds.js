@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import { rainLevel } from '../fx/Rain.js';
 import { CLOUD_H, CLOUD_GLSL, cloudUniforms } from '../render/cloudField.js';
-import { col } from '../look.js';
+import { ch } from '../theme.js';
 
 // cover by beat: scattered at night, overcast for the rain break, clearing for the fireworks and dawn
 const COVER = [
@@ -25,6 +25,13 @@ const COVER = [
   [470, 0.32],
 ];
 
+// painted look (tuning panel): 0 = soft photographic deck, 1 = flat painted shapes in 2-3 tones with a
+// moonlit edge
+export const skyLook = {
+  uPaint: { value: 0.85 },
+  uEdgeGlow: { value: 1.0 },
+};
+
 export class Clouds {
   constructor(scene) {
     this.mat = new THREE.ShaderMaterial({
@@ -34,6 +41,7 @@ export class Clouds {
       fog: false,
       uniforms: {
         ...cloudUniforms,
+        ...skyLook,
         uCam: { value: new THREE.Vector3() },
         uKeyDir: { value: new THREE.Vector3(0, 1, 0) },
         uKeyCol: { value: new THREE.Color() },
@@ -43,7 +51,7 @@ export class Clouds {
         uFlash: { value: 0 },
         uFade: { value: 1 },
         uBeam: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) },
-        uBeamCol: { value: new THREE.Color(col(0xffc6e4)) },
+        uBeamCol: { value: ch.beam }, // live theme channel
         uBeamI: { value: 0 },
       },
       vertexShader: /* glsl */ `
@@ -56,7 +64,11 @@ export class Clouds {
       fragmentShader: /* glsl */ `
         ${CLOUD_GLSL}
         uniform vec3 uCam, uKeyDir, uKeyCol, uDark, uUnder, uBeamCol;
-        uniform float uKeyAmt, uFlash, uFade, uBeamI;
+        uniform float uKeyAmt, uFlash, uFade, uBeamI, uPaint, uEdgeGlow;
+        float softSteps(float x, float n, float soft) {
+          float y = x * n;
+          return (floor(y) + smoothstep(0.5 - soft, 0.5 + soft, fract(y))) / n;
+        }
         uniform vec4 uBeam[6];
         varying vec3 vDir;
         void main() {
@@ -69,11 +81,25 @@ export class Clouds {
           float far = smoothstep(0.22, 0.03, d.y);
           n = mix(n, 0.48 + uCloudCover * 0.18, far * 0.75);
           float dens = cl_density(n);
+          // painted: flat shapes with a crisp (anti-aliased) outline instead of a soft fade; the far
+          // band at the horizon stays soft (it would only shimmer)
+          float th = 0.74 - uCloudCover * 0.42;
+          float fw = max(fwidth(n) * 1.5, 0.006);
+          float edgeN = th + 0.05;
+          float densP = smoothstep(edgeN - fw, edgeN + fw, n);
+          float paint = uPaint * (1.0 - far);
+          dens = mix(dens, densP, paint);
           // light from the moon / sun: brighter where the field thins out towards it
           vec2 L = normalize(uKeyDir.xz + vec2(1e-4));
           float nL = cl_field(q + L * 0.05, 4);
           float shade = clamp(0.5 + (n - nL) * 6.0, 0.0, 1.0);
+          shade = mix(shade, softSteps(shade, 2.0, 0.12), paint); // 2-3 tones
           vec3 col = uDark + uKeyCol * uKeyAmt * shade * (0.35 + 0.65 * (1.0 - dens));
+          // thick middles one tone deeper
+          col *= mix(1.0, 0.8, smoothstep(th + 0.2 - fw, th + 0.2 + fw, n) * paint);
+          // moonlit edge: a thin bright band just inside the outline, strongest towards the light
+          float band = densP * (1.0 - smoothstep(edgeN + 0.04 - fw, edgeN + 0.04 + fw, n));
+          col += (uKeyCol * uKeyAmt * 2.2 + uUnder * 0.6) * band * (0.25 + shade) * paint * uEdgeGlow;
           // city glow (night) / sunrise (dawn) from below, strongest low over the horizon
           col += uUnder * (1.0 - smoothstep(0.0, 0.5, d.y)) * (0.7 + 0.3 * (1.0 - dens));
           // silver lining round the light

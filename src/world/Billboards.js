@@ -4,17 +4,20 @@
 import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
 import { ROAD_HALF, AHEAD } from './road.js';
-import { css } from '../look.js';
+import { cssOf, themedCanvas } from '../theme.js';
+import { glowMat, loadParts, partsGroup } from './Factories.js';
 
 const W = 21;
 const H = 6;
 const FLICKER = [1, 0.1, 0.9, 0.2, 1, 0.6, 1];
 
-function textTexture(text, accent) {
-  const c = document.createElement('canvas');
-  c.width = 1536;
-  c.height = 430;
-  const g = c.getContext('2d');
+// role: the light-theme channel of the frame and glow (theme.js); redrawn when the theme changes
+function textTexture(text, role) {
+  const c = { width: 1536, height: 430 };
+  const tex = themedCanvas(c.width, c.height, (g) => draw(g, cssOf(role)));
+  tex.anisotropy = 4;
+  return tex;
+  function draw(g, accent) {
   g.fillStyle = '#0b0a14';
   g.fillRect(0, 0, c.width, c.height);
   g.strokeStyle = accent;
@@ -42,17 +45,14 @@ function textTexture(text, accent) {
   g.fillStyle = '#f3e9f0';
   const lh = size * 1.12;
   lines.forEach((l, k) => g.fillText(l, c.width / 2, c.height / 2 + (k - (lines.length - 1) / 2) * lh));
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
+  }
 }
 
 export class Billboards {
   constructor(scene, map, biomes, mats) {
     this.map = map;
     this.boards = [];
-    const accents = ['#ff4fa3', '#3de8ff', '#ffb347', '#9a6bff'].map(css);
+    const accents = ['accent', 'second', 'accentSoft', 'third'];
     const frameMat = bendMaterial(new THREE.MeshStandardMaterial({ color: 0x2a2a34, roughness: 0.6, metalness: 0.4 }));
     map.data.lyrics.forEach((line, k) => {
       const tOn = map.timeAtBeat(line.b);
@@ -71,16 +71,26 @@ export class Billboards {
       const back = new THREE.Mesh(new THREE.BoxGeometry(W + 0.5, H + 0.5, 0.35), frameMat);
       back.position.set(0, 9.8, -0.2);
       g.add(back, panel);
+      const blocking = [back]; // replaced by the Blender gantry (firstpart.glb) once loaded
+      const lamp = glowMat(0xffe6c8, 0); // floodlights over the board, on with the line
       if (overhead) {
         // gantry: two masts at the road edges and a beam carrying the board above the lanes
         for (const px of [-(ROAD_HALF + 1.2), ROAD_HALF + 1.2]) {
           const mast = new THREE.Mesh(new THREE.BoxGeometry(0.5, 13.2, 0.5), mats.pole);
           mast.position.set(px, 6.6, -0.4);
           g.add(mast);
+          blocking.push(mast);
         }
         const beam = new THREE.Mesh(new THREE.BoxGeometry(ROAD_HALF * 2 + 3, 0.45, 0.45), mats.pole);
         beam.position.set(0, 13.0, -0.4);
         g.add(beam);
+        blocking.push(beam);
+        loadParts('firstpart.glb').then((parts) => {
+          const gantry = partsGroup(parts, 'Gantry', () => lamp);
+          if (!gantry) return;
+          for (const o of blocking) o.removeFromParent();
+          g.add(gantry);
+        });
         g.position.x = 0;
       } else {
         for (const px of [-W * 0.3, W * 0.3]) {
@@ -93,7 +103,7 @@ export class Billboards {
       }
       g.traverse((o) => (o.frustumCulled = false));
       scene.add(g);
-      this.boards.push({ g, s, tOn, mat: panelMat });
+      this.boards.push({ g, s, tOn, mat: panelMat, lamp });
     });
   }
 
@@ -107,6 +117,7 @@ export class Billboards {
       const age = t - b.tOn;
       let on = age < 0 ? 0.06 : age > 0.7 ? 1 : FLICKER[Math.floor(age * 10)] ?? 1;
       b.mat.color.setScalar(on * 0.92); // under 1: crisp letters, no bloom smear
+      b.lamp.color.copy(b.lamp.userData.baseColor).multiplyScalar(0.3 + 2.2 * on);
     }
   }
 }

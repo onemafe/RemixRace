@@ -4,7 +4,10 @@
 import * as THREE from 'three';
 import { bendUniforms, elev } from '../render/bend.js';
 import { PALETTE } from './palette.js';
-import { WARM } from '../look.js';
+import { themed, ch } from '../theme.js';
+
+// the low concrete parapet along both road edges replaces the old neon strips and the reflector posts
+const PARAPET = true;
 import {
   createMaterials,
   makeLampParts,
@@ -31,6 +34,8 @@ import { makeGasStation } from './GasStation.js';
 import { makeEndLot } from './EndLot.js';
 import { Mountains } from './Mountains.js';
 import { LightSweep } from './LightSweep.js';
+import { lookUniforms, LAMP_N } from '../render/stylize.js';
+import { makeHalo, makeCone, glowUniforms } from './LampGlow.js';
 import { BridgeHarp } from './BridgeHarp.js';
 import { BridgeLife } from './BridgeLife.js';
 import { Vignettes } from './Vignettes.js';
@@ -94,12 +99,9 @@ export class World {
       });
     }
     for (const b of this.billboards.boards) b.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    // moving highlights: the car passes under real point lights at each street lamp / tunnel light
+    // street lamps light the world analytically (render/stylize.js: no real lights); tunnel lights
+    // are still real point lights sweeping past the car
     this.dawnOff = this.dawnOff.bind(this);
-    this.lampLights = new LightSweep(scene, 0xffe6c8, 2, 32, 26, (i, v) => {
-      const s = i * 32 + v * 16;
-      return this.inLot(s, v === 0 ? 1 : -1) || !this.biomes.at(s).lamps ? null : { s, x: (v === 0 ? 1 : -1) * 9.6, y: 7.8 };
-    });
     const tun = this.biomes.byId('tunnel');
     this.tunnelLights = new LightSweep(scene, 0xffa040, 1, 12, 16, (i) => {
       const s = i * 12 + 6;
@@ -183,7 +185,27 @@ export class World {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true }));
+    // stars: round, of different sizes, twinkling (each at its own pace)
+    const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, depthWrite: false });
+    this.starTime = { value: 0 };
+    starMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uStarT = this.starTime;
+      sh.vertexShader = 'uniform float uStarT;\nvarying float vTw;\n' + sh.vertexShader.replace(
+        'gl_PointSize = size;',
+        `float sh = fract(sin(dot(position.xz, vec2(12.9898, 78.233))) * 43758.5453);
+        float big = step(0.93, sh);
+        gl_PointSize = size * (0.75 + 0.9 * sh * sh + 1.4 * big);
+        vTw = 0.55 + 0.45 * sin(uStarT * (1.2 + 3.0 * sh) + sh * 60.0);
+        vTw *= 0.7 + 0.6 * big;`,
+      );
+      sh.fragmentShader = 'varying float vTw;\n' + sh.fragmentShader.replace(
+        '#include <tonemapping_fragment>',
+        `gl_FragColor.rgb *= vTw;
+        gl_FragColor.a *= 1.0 - smoothstep(0.25, 0.5, length(gl_PointCoord - 0.5));
+        #include <tonemapping_fragment>`,
+      );
+    };
+    this.stars = new THREE.Points(g, starMat);
     this.stars.renderOrder = -1.7; // behind the distant ridges too
     this.scene.add(this.stars);
 
@@ -307,18 +329,23 @@ export class World {
       },
     });
 
-    // neon road edges as short segments: a light wave runs forward along them on every kick
+    // road edges: a low concrete parapet in 6 m sections with lights set into its road face
+    // (public/models/roadside.glb, tools/blender/build_roadside.py; blocking boxes until it loads).
+    // Part 0 = concrete, part 1 = its lights (theme accent): a light wave runs forward along them on
+    // every kick.
+    this.parapetMat = bendMaterial(new THREE.MeshStandardMaterial({ color: 0xb8b0a4, roughness: 0.85, vertexColors: false }));
     this.edges = new PropRow({
-      parts: [new THREE.BoxGeometry(0.28, 0.06, 5.6)],
-      materials: [neon.edge],
+      parts: [new THREE.BoxGeometry(0.5, 0.75, 5.9).translate(0, 0.375, 0), new THREE.BoxGeometry(0.04, 0.05, 5.6).translate(-0.27, 0.18, 0)],
+      materials: [this.parapetMat, neon.edge],
       max: 2 * 90,
       spacing: 6,
       variants: 2,
-      brightMeshes: [0],
+      brightMeshes: [1],
       place: (i, v, o) => {
         const side = v === 0 ? 1 : -1;
         if (this.inLot(i * 6, side) && this._lotGap(i * 6)) return false;
-        o.position.set(side * (ROAD_HALF + 0.3), 0.03, 0);
+        o.position.set(side * (ROAD_HALF + 0.32), 0, 0);
+        o.rotation.y = side > 0 ? 0 : Math.PI; // the lit face (-x in the model) towards the road
         return true;
       },
       bright: (s, i, v, c) => {
@@ -341,17 +368,22 @@ export class World {
       return true;
     };
     this.lamps = new PropRow({ parts: [lp.pole, lp.arm], materials: [this.mats.pole, this.mats.pole], max: 40, spacing: 32, variants: 2, place: lampPlace });
+    const halo = makeHalo();
+    const cone = makeCone();
     this.lampHeads = new PropRow({
-      parts: [lp.head, lp.pool],
-      materials: [neon.lampHead, neon.lampPool],
+      parts: [lp.head, lp.pool, halo.geo, cone.geo],
+      materials: [neon.lampHead, neon.lampPool, halo.mat, cone.mat],
       max: 40,
       spacing: 32,
       variants: 2,
       place: lampPlace,
-      brightMeshes: [0, 1],
+      brightMeshes: [0, 1, 2, 3], // head, pool, halo, cone
       // alternate sides each off-beat: left on even beats, right on odd beats
       bright: (s, i, v, c) => (0.9 + c.hat * (((c.bi + v) & 1) === 0 ? 5.5 : 1.2)) * (1 - (c.buildup || 0)) * this.dawnOff(s, c.beat),
     });
+
+    // the painted light pools under the lamps are replaced by real (analytic) lamp light on everything
+    this.lampHeads.meshes[1].visible = false;
 
     // roadside reflector posts: dense, close to the road -> sense of speed
     const rp = makeReflectorParts();
@@ -364,7 +396,7 @@ export class World {
       place: (i, v, o) => {
         const side = v === 0 ? 1 : -1;
         const b = this.biomes.at(i * 10);
-        if (this.inLot(i * 10, side) || !b.reflectors || (b.rail && b.rail[side > 0 ? 'R' : 'L'])) return false;
+        if (PARAPET || this.inLot(i * 10, side) || !b.reflectors || (b.rail && b.rail[side > 0 ? 'R' : 'L'])) return false;
         o.position.x = side * (ROAD_HALF + 1.3);
         return true;
       },
@@ -413,8 +445,9 @@ export class World {
   // public/models/environment.glb (tools/blender/build_environment.py): swap the blocking geometry of
   // the instanced rows for the Blender models. Their AO is baked into vertex colours.
   _loadEnvModels() {
+    // the parapet: concrete (AO in vertex colours) + its lights
     new GLTFLoader().load(
-      `${import.meta.env.BASE_URL}models/environment.glb`,
+      `${import.meta.env.BASE_URL}models/roadside.glb`,
       (gltf) => {
         gltf.scene.updateMatrixWorld(true);
         const geo = (name) => {
@@ -422,34 +455,68 @@ export class World {
           const mesh = o?.isMesh ? o : o?.children.find((c) => c.isMesh);
           return mesh ? mesh.geometry.clone().applyMatrix4(mesh.matrixWorld) : null;
         };
-        const std = (color, o = {}) => bendMaterial(new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.8, ...o }));
-        const empty = new THREE.BufferGeometry();
-        const swap = (row, k, g, m) => {
-          if (!g) return;
-          row.meshes[k].geometry = g;
-          if (m) row.meshes[k].material = m;
-        };
-        const head = geo('Lamp_Head');
-        if (head) head.deleteAttribute('color');
-        swap(this.palms, 0, geo('Palm_Trunk'), std(0x4a3a44, { roughness: 0.9 }));
-        swap(this.palms, 1, geo('Palm_Crown'), std(0x2a5a52, { roughness: 0.7, side: THREE.DoubleSide }));
-        swap(this.lamps, 0, geo('Lamp_Pole'), std(0x4a4c5a, { metalness: 0.5, roughness: 0.45 }));
-        swap(this.lamps, 1, empty);
-        swap(this.lampHeads, 0, head);
-        swap(this.powerLines.poles, 0, geo('Pole_Body'), std(0x3a3436, { roughness: 0.85 }));
-        // palms in the end lot (plain instanced meshes) share the road palms' model
-        const lotPalms = this.endLot.userData.palmMeshes;
-        if (lotPalms) for (const k of [0, 1]) swap({ meshes: lotPalms }, k, this.palms.meshes[k].geometry, this.palms.meshes[k].material);
-        swap(this.powerLines.poles, 1, empty);
+        const body = geo('Parapet_Body');
+        const light = geo('Parapet_Light');
+        if (body) {
+          this.edges.meshes[0].geometry = body;
+          this.parapetMat.vertexColors = !!body.attributes.color;
+          this.parapetMat.needsUpdate = true;
+        }
+        if (light) {
+          light.deleteAttribute('color');
+          this.edges.meshes[1].geometry = light;
+        }
+        // railing on the parapet (cliff edge, bridge): posts + lower tube (metal, AO) and the top rail
+        const rPost = geo('Rail_Post');
+        const rBar = geo('Rail_Bar');
+        if (rPost && rBar) {
+          rBar.deleteAttribute('color');
+          const rails = this.locRows.rails;
+          rails.meshes[0].geometry = rPost;
+          rails.meshes[0].material = bendMaterial(new THREE.MeshStandardMaterial({ color: 0x8a8c98, vertexColors: !!rPost.attributes.color, metalness: 0.6, roughness: 0.4 }));
+          rails.meshes[1].geometry = rBar;
+        }
+        // street lamp: pole + arm + housing in one (metal, AO), the lens is the glowing head
+        const pole = geo('Lamp_Pole');
+        const lens = geo('Lamp_Head');
+        if (pole && lens) {
+          lens.deleteAttribute('color');
+          this.lamps.meshes[0].geometry = pole;
+          this.lamps.meshes[0].material = bendMaterial(new THREE.MeshStandardMaterial({ color: 0x5a5c6a, vertexColors: !!pole.attributes.color, metalness: 0.5, roughness: 0.45 }));
+          this.lamps.meshes[1].geometry = new THREE.BufferGeometry();
+          this.lampHeads.meshes[0].geometry = lens;
+          // halo and cone hang from the real lens
+          lens.computeBoundingBox();
+          lens.boundingBox.getCenter(glowUniforms.uAnchor.value);
+          const [hx, hy, hz] = glowUniforms.uAnchor.value.toArray();
+          const cg = this.lampHeads.meshes[3].geometry;
+          cg.translate(hx + 2.0, 0, hz);
+          cg.scale(1, (hy - 0.1) / 7.6, 1);
+        }
+        // palm: trunk (bark, AO) + crown (double-sided fronds, AO); the end lot's palms share it
+        const trunk = geo('Palm_Trunk');
+        const crown = geo('Palm_Crown');
+        if (trunk && crown) {
+          const std = (color, o = {}) => bendMaterial(new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.8, ...o }));
+          this.palms.meshes[0].geometry = trunk;
+          this.palms.meshes[0].material = std(0x5a4636, { roughness: 0.9 });
+          this.palms.meshes[1].geometry = crown;
+          this.palms.meshes[1].material = std(0x2f6a4e, { roughness: 0.7, side: THREE.DoubleSide });
+          const lotPalms = this.endLot.userData.palmMeshes;
+          if (lotPalms) for (const k of [0, 1]) Object.assign(lotPalms[k], { geometry: this.palms.meshes[k].geometry, material: this.palms.meshes[k].material });
+        }
       },
       undefined,
-      (e) => console.warn('environment models failed, keeping blocking', e),
+      (e) => console.warn('roadside models failed, keeping blocking', e),
     );
+    // (environment.glb is retired: palms, lamps come from roadside.glb, the power-line pole from
+    // firstpart.glb, see PowerLines.js)
   }
 
   setWetness(w) {
     this._wet = w;
     this.roadMat.userData.uniforms.uWet.value = w;
+    glowUniforms.uCone.value.x = THREE.MathUtils.smoothstep(w, 0.15, 0.8); // light cones only in real rain
   }
 
   _portals() {
@@ -491,7 +558,7 @@ export class World {
 
     this.ground.update(D, c.t, camera);
     this.mountains.update(D, this.dummy, { mid: this.skyMat.uniforms.mid.value, hor: this.skyMat.uniforms.horizon.value });
-    this.lampLights.update(D, (v, p) => 70 * (0.7 + c.hat * (((c.bi + v) & 1) === 0 ? 2.2 : 0.6)) * (1 - (c.buildup || 0)) * this.dawnOff(p.s, c.beat));
+    this._updateLampLight(D, c);
     this.harp.update(c.t, D, c.beat);
     this.bridgeLife.update(c.t, D, c.beat, c, this.dummy);
     this.vignettes.update(c, D, camera, this.dummy);
@@ -534,7 +601,32 @@ export class World {
     this.clouds.update(c, D, camera, this.atmo, this.skyMat.uniforms, this.keyLight, this.beams, this.skyMat.uniforms.flash.value);
   }
 
+  // street lamp light (render/stylize.js): which of the next LAMP_N lamps of each row exist and are on,
+  // the row brightness (the heads flash on the off-beat hats, left and right in turn) and the colour
+  _updateLampLight(D, c) {
+    const u = lookUniforms;
+    const i0 = Math.floor((D - BEHIND - 16) / 32);
+    u.uStLampP.value.x = i0;
+    u.uStLampP.value.y = D;
+    for (let k = 0; k < LAMP_N; k++) {
+      const i = i0 + k;
+      const on = u.uStLampOn.value[k];
+      for (let v = 0; v < 2; v++) {
+        const s = i * 32 + v * 16;
+        const ok = !this.inLot(s, v === 0 ? 1 : -1) && this.biomes.at(s).lamps;
+        on.setComponent(v, ok ? this.dawnOff(s, c.beat) : 0);
+      }
+    }
+    const fade = 1 - (c.buildup || 0);
+    u.uStLampP.value.z = (1 + c.hat * ((c.bi & 1) === 0 ? 2.0 : 0.6)) * fade;
+    u.uStLampP.value.w = (1 + c.hat * ((c.bi & 1) === 1 ? 2.0 : 0.6)) * fade;
+    // the light is warm sodium in both themes (the theme's window channel), only tinted by the head's
+    // colour: warm pools against the pink / amber neon of the parapets
+    u.uStLampCol.value.copy(ch.window).lerp(neon.lampHead.userData.baseColor, 0.2);
+  }
+
   _updateSky(c) {
+    this.starTime.value = c.t;
     // bass -> moon halo + horizon
     const b = c.bassSmooth;
     // cool blue-white halo; the bass still breathes it, but gently
@@ -559,7 +651,7 @@ export class World {
       const a1 = aim(bar, k);
       beam.rotation.z = a0.z + (a1.z - a0.z) * swing;
       beam.rotation.x = a0.x + (a1.x - a0.x) * swing;
-      this.beamMats[k].uniforms.uI.value = c.beamLevel * (0.25 + c.pulse * 0.9) * (WARM ? 0.5 : 1); // warm: softer, less of a rave
+      this.beamMats[k].uniforms.uI.value = c.beamLevel * (0.25 + c.pulse * 0.9) * themed(0.6, 0.5); // soft: a glow over the town, not a rave
     });
   }
 }

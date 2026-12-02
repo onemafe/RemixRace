@@ -28,9 +28,12 @@ import { Input } from './player/Input.js';
 import { Player } from './player/Player.js';
 import { BeatFX } from './fx/BeatFX.js';
 import { Debug } from './debug/Debug.js';
-import { LOOK, WARM } from './look.js';
+import { LookPanel } from './debug/LookPanel.js';
+import { theme, setTheme, toggleTheme, updateTheme, onTheme, themed, ch } from './theme.js';
+import { look, lookUniforms, applyLook } from './render/stylize.js';
 
 const isMobile = matchMedia('(pointer: coarse)').matches;
+const _moonCol = new THREE.Color();
 
 // ---------- renderer ----------
 const app = document.getElementById('app');
@@ -48,9 +51,11 @@ const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.75, 0.3, 1.0);
 composer.addPass(bloom);
-const grade = createGradePass();
-grade.uniforms.uFilm.value = WARM ? 1 : 0; // warm look: film grade + grain
-if (WARM) bloom.radius = 0.45; // softer, wider glow round the lamps (halation)
+// painted look: ink outlines, soft toon tones, themed split toning, vignette, grain (+ hit penalty)
+const grade = createGradePass({ composer, camera });
+grade.uniforms.uFilm.value = new URLSearchParams(location.search).get('look') === 'off' ? 0 : 1;
+new LookPanel(grade); // L (or ?tune): sliders for the look, saved in localStorage
+// bloom: soft, wide glow round the lamps (halation); knobs in render/stylize.js `look` (tuning panel)
 composer.addPass(grade);
 composer.addPass(new OutputPass());
 
@@ -101,7 +106,6 @@ fwBeats.push(380.5, 381, 381.5, 382);
 const fireworks = new Fireworks(scene, map, fwBeats.filter((b) => !map.inCut(b)));
 const lightning = new Lightning(world.skyRig, map);
 const sprayCol = new THREE.Color();
-let glitchT = -1e9;
 const pink = new PinkCompanion(scene, map);
 const news = new NewsCam(renderer, scene, { mobile: isMobile });
 rig.companion = pink;
@@ -111,23 +115,18 @@ const headlights = new THREE.SpotLight(0xeef2ff, 30, 70, 0.42, 0.6, 1.5);
 headlights.position.set(0, 0.7, -2.0);
 headlights.target.position.set(0, 0, -30);
 car.add(headlights, headlights.target);
-window.__rr = { scene, world, renderer, camera, composer, conductor, map, rig, elev, heli }; // debug handle
+window.__rr = { scene, world, renderer, camera, composer, conductor, map, rig, elev, heli, look, lookUniforms }; // debug handle
 
 // Penalty for hitting a car: no death, the music muffles and the world loses its colour, then both
 // recover over ~2 s. Repeated hits stack up to the maximum.
 let penalty = 0;
 function updatePenalty(dt, hits) {
-  if (hits) {
-    penalty = 1;
-    glitchT = performance.now() / 1000;
-  }
+  if (hits) penalty = 1;
   else penalty = Math.max(0, penalty - dt / 2.2);
   const p = penalty * penalty * (3 - 2 * penalty);
   conductor.setMuffle(p * 0.95);
   grade.uniforms.uSat.value = 1 - 0.85 * p;
   grade.uniforms.uDim.value = 1 - 0.3 * p;
-  const ga = performance.now() / 1000 - glitchT;
-  grade.uniforms.uGlitch.value = ga < 0.6 && !WARM ? Math.exp(-ga * 6) : 0; // warm look: no digital glitch, only the colour drains
   grade.uniforms.uTime.value = performance.now() / 1000;
 }
 const cinema = new Cinema(map);
@@ -140,6 +139,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
+  updateTheme(dt); // light-theme crossfade (also while paused / on the start screen)
 
   const t = running ? map.songTime(conductor.time) : 0; // song time: the full-track clock, also in the edit
   const D = map.distanceAt(t);
@@ -170,7 +170,18 @@ function frame(now) {
   // shadow light = the sky's light from above; off inside the tunnel
   const inTunnel = world.biomes.at(D).tunnel ? 1 : 0;
   const sunUp = world.atmo.sunUp ?? 0;
-  shadows.update(player.x, world.keyLight.color.clone().lerp(world.hemi.color, 1 - sunUp), (0.7 + world.hemi.intensity * 0.6 + sunUp * 1.4) * (1 - inTunnel), world.atmo.sunDir, sunUp);
+  // stylised light (render/stylize.js): ambient / toon / lamp knobs, rim in the theme colour
+  applyLook(sunUp);
+  bloom.strength = look.bloom;
+  bloom.radius = look.bloomRadius + themed(0, 0.05);
+  bloom.threshold = look.bloomThreshold;
+  lookUniforms.uStRim.value.copy(ch.accentLight).multiplyScalar(look.rim * (1 - 0.7 * sunUp));
+  // the shadow light is the moon at night (lavender, strong enough to model shapes and drop readable
+  // shadows), the sky / sun at dawn as before
+  const skyKey = world.keyLight.color.clone().lerp(world.hemi.color, 1 - sunUp);
+  const keyCol = _moonCol.copy(look.moonColor).lerp(skyKey, sunUp);
+  const keyI = THREE.MathUtils.lerp(look.moon * (1 - fxState.buildup), 0.7 + world.hemi.intensity * 0.6 + sunUp * 1.4, sunUp);
+  shadows.update(player.x, keyCol, keyI * (1 - inTunnel), world.atmo.sunDir, sunUp);
   // rain: drizzle all night, a downpour in the break; wet road with puddles; wipers on the car
   const wet = rainLevel(fxState.beat);
   rainClock += (playing ? dt : 0) * (1 - 0.94 * fxState.buildup);
@@ -178,7 +189,7 @@ function frame(now) {
   world.setWetness(wet);
   const ru = world.roadMat.userData.uniforms;
   ru.uLampCol.value.copy(neon.lampHead.userData.baseColor).multiplyScalar(0.8 + fxState.hat * 1.5);
-  ru.uEdgeCol.value.copy(neon.edge.userData.baseColor).multiplyScalar((0.8 + fxState.pulse) * fxState.neonLevel);
+  ru.uEdgeCol.value.copy(neon.edge.userData.baseColor).multiplyScalar((0.8 + fxState.pulse) * fxState.neonLevel * look.neon);
   ru.uLamps.value = world.biomes.at(D + 60).lamps ? 1 : 0;
   sprayCol.copy(world.hemi.color).lerp(new THREE.Color(1, 1, 1), 0.7).multiplyScalar(0.9);
   spray.update(playing ? dt : 0, D, speed, player.x, player.y > 0.3 ? 0 : wet, sprayCol);
@@ -237,20 +248,24 @@ addEventListener('resize', () => {
 
 // ---------- start ----------
 const startEl = document.getElementById('start');
-// Visual style switch (look.js). The world is built for one look at page load, so each look has its
-// own link (?look=warm) and switching reloads the page (the audio comes from the browser cache).
-for (const btn of document.querySelectorAll('#look button')) {
-  btn.classList.toggle('on', btn.dataset.look === LOOK);
-  btn.addEventListener('click', () => {
-    if (btn.dataset.look === LOOK) return;
-    const u = new URL(location.href);
-    if (btn.dataset.look === 'warm') u.searchParams.set('look', 'warm');
-    else u.searchParams.delete('look');
-    u.searchParams.delete('v'); // the short edit is the default now
-    location.href = u.toString();
-  });
+// Light theme switch (theme.js): pink (main) / warm. Live, no reload: on the start screen, with the
+// pill at the top during the ride, or the T key. The choice is remembered.
+const themeButtons = document.querySelectorAll('#theme button');
+const themePill = document.getElementById('themePill');
+const THEME_LABEL = { pink: 'Розовый', warm: 'Тёплый' };
+function showTheme() {
+  for (const btn of themeButtons) btn.classList.toggle('on', btn.dataset.theme === theme.name);
+  themePill.textContent = THEME_LABEL[theme.name];
+  document.body.classList.toggle('warm', theme.name === 'warm');
 }
-document.body.classList.toggle('warm', WARM);
+for (const btn of themeButtons) btn.addEventListener('click', () => (setTheme(btn.dataset.theme), showTheme()));
+themePill.addEventListener('click', () => (toggleTheme(), showTheme()));
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyT' && !e.repeat) (toggleTheme(), showTheme());
+  // G: painted look on / off (to compare); also ?look=off in the URL
+  if (e.code === 'KeyG' && !e.repeat) grade.uniforms.uFilm.value = grade.uniforms.uFilm.value > 0 ? 0 : 1;
+});
+showTheme();
 const startBtn = document.getElementById('startBtn');
 
 // ---------- preload ----------
@@ -359,6 +374,7 @@ addEventListener('pointerdown', () => (running ? conductor.resumeIfInterrupted()
 startBtn.addEventListener('click', async () => {
   conductor.unlock(); // must run synchronously inside the tap
   startEl.classList.add('gone');
+  themePill.classList.remove('hidden');
   await conductor.start(0);
   running = true;
   debug = new Debug(document.getElementById('hud'), conductor, map);

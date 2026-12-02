@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
 import { radialTexture } from '../world/Factories.js';
 import { hash, laneX } from '../world/road.js';
-import { col } from '../look.js';
+import { ch } from '../theme.js';
 
 function pointsMat(size, blending = THREE.NormalBlending, fog = true) {
   return bendMaterial(
@@ -253,7 +253,8 @@ export class Steam {
 }
 
 // ---------------------------------------------------------------- fireworks
-const FW_COLS = [col(0xff4fa3), col(0x3de8ff), 0xffcf5a, 0xffffff, col(0x9a6bff), col(0x7dffb2)].map((h) => new THREE.Color(h));
+// fireworks: theme channels (live, read only) + a fixed gold and white
+const FW_COLS = [ch.accent, ch.second, new THREE.Color(0xffcf5a), new THREE.Color(0xffffff), ch.third, ch.fourth];
 const FW_N = 150;
 const FW_LIFE = 2.2;
 const FW_RISE = 0.9;

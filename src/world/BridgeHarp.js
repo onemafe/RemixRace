@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { BEND_GLSL, bendUniforms, bendMaterial } from '../render/bend.js';
 import { fogUniforms } from '../render/fog.js';
 import { ROAD_HALF } from './road.js';
-import { col } from '../look.js';
+import { ch } from '../theme.js';
 
 const PX = ROAD_HALF + 5.5; // pylon x
 const TOP = 52;
@@ -68,7 +68,7 @@ export class BridgeHarp {
         uLitFlash: { value: 0 },
         uNoteAge: { value: 99 },
         uNoteFan: { value: 0 },
-        uColor: { value: new THREE.Color(col(0x7dffd8)) },
+        uColor: { value: ch.cable }, // live theme channel
         uPulseColor: { value: new THREE.Color(0xffffff) },
       },
       vertexShader: /* glsl */ `

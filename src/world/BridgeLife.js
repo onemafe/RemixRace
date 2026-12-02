@@ -8,9 +8,8 @@
 
 import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
-import { glowMat, makeSearchlightMaterial } from './Factories.js';
+import { glowMat, loadParts, makeSearchlightMaterial, partOf, partsGroup } from './Factories.js';
 import { PropRow } from './road.js';
-import { col } from '../look.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
@@ -41,12 +40,12 @@ export function makeYacht() {
   mast.position.set(0, 9, 1);
   yacht.add(hull, bow, deck1, glass1, deck2, glass2, mast);
   // underwater glow + string lights from bow to mast to stern
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(14, 40).rotateX(-Math.PI / 2), glowMat(0x3de8ff, 0.5, { transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(14, 40).rotateX(-Math.PI / 2), glowMat('second', 0.5, { transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
   under.position.y = -0.6;
   yacht.add(under);
   const lights = [];
   const bulb = new THREE.SphereGeometry(0.22, 6, 4);
-  const cols = [col(0xff4fa3), 0xffcf5a, col(0x3de8ff), col(0x9a6bff)];
+  const cols = ['accent', 0xffcf5a, 'second', 'third'];
   const pts = [];
   for (let k = 0; k <= 12; k++) pts.push(new THREE.Vector3(0, 1.6 + (k / 12) * 10.8, -20 + (k / 12) * 21));
   for (let k = 1; k <= 10; k++) pts.push(new THREE.Vector3(0, 12.4 - (k / 10) * 10.8, 1 + (k / 10) * 13));
@@ -76,7 +75,7 @@ export function danceLights(lights, beat, hat) {
 export function makeTrain(cars = TRAIN_CARS) {
   const train = new THREE.Group();
   const bodyMat = std({ color: 0xd9dbe6, roughness: 0.35, metalness: 0.5 });
-  const stripe = glowMat(0xff4fa3, 1.6);
+  const stripe = glowMat('accent', 1.6);
   const winMat = glowMat(0xffe2b8, 1);
   for (let c = 0; c < cars; c++) {
     const z = c * (CAR_L + 1);
@@ -92,23 +91,50 @@ export function makeTrain(cars = TRAIN_CARS) {
   const nose = new THREE.Mesh(new THREE.BoxGeometry(3.1, 3.0, 4).translate(0, 0, -2), bodyMat);
   nose.position.set(0, 2.35, -CAR_L / 2);
   nose.rotation.x = -0.35;
-  const head = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.3, 0.2), glowMat(0xffffff, 4));
+  const headMat = glowMat(0xffffff, 4);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.3, 0.2), headMat);
   head.position.set(0, 1.8, -CAR_L / 2 - 3.6);
   train.add(nose, head);
   train.traverse((o) => {
     o.frustumCulled = false;
     if (o.isMesh) o.castShadow = false;
   });
+  // the Blender train (firstpart.glb: TrainLoco_*, TrainCar_*): loco first, then the cars; it sits
+  // 0.3 m up, wheels on the rails of the viaduct deck (deck top = the group's origin)
+  loadParts('firstpart.glb').then((parts) => {
+    const glow = (k) => ({ GlowWin: winMat, GlowStripe: stripe, GlowHead: headMat })[k] ?? null;
+    const loco = partsGroup(parts, 'TrainLoco', glow, { shadows: false });
+    const car = partsGroup(parts, 'TrainCar', glow, { shadows: false });
+    if (!loco || !car) return;
+    train.clear();
+    for (let c = 0; c < cars; c++) {
+      const o = c === 0 ? loco : car.clone();
+      o.position.set(0, 0.3, c * (CAR_L + 1));
+      train.add(o);
+    }
+  });
   return { group: train, winMat };
 }
 export const TRAIN = { CAR_L, CARS: TRAIN_CARS };
 
 // viaduct piers + deck along the road at x, deck top at y, over road distances [s0, s1]
+// The Blender section (firstpart.glb: Viaduct_*, ViaductPier_Concrete, deck top at y = 0, road side
+// -x; both viaducts are right of the road) replaces the blocking once loaded: parts = pier shaft
+// (scaled to pierH, under the pier cap), deck concrete / dark / metal / wood, the edge light strip.
+const PIER_TOP = -2.8;
 export function makeViaduct(x, y, s0, s1, pierH = 20) {
   const viaMat = std({ color: 0x5c5e6c, roughness: 0.8 });
-  return new PropRow({
-    parts: [new THREE.BoxGeometry(2.4, pierH, 2.4).translate(0, -pierH / 2 + 0.4, 0), new THREE.BoxGeometry(6.5, 0.9, 24.2), new THREE.BoxGeometry(0.15, 0.6, 24.2).translate(-3.1 * Math.sign(x), 0.75, 0)],
-    materials: [viaMat, viaMat, glowMat(0x7dffd8, 0.8)],
+  const empty = () => new THREE.BufferGeometry();
+  const row = new PropRow({
+    parts: [
+      new THREE.BoxGeometry(2.4, pierH, 2.4).translate(0, PIER_TOP - pierH / 2, 0),
+      new THREE.BoxGeometry(6.5, 0.9, 24.2).translate(0, -0.45, 0),
+      empty(),
+      empty(),
+      empty(),
+      new THREE.BoxGeometry(0.15, 0.6, 24.2).translate(-3.1 * Math.sign(x), 0.3, 0),
+    ],
+    materials: [viaMat, viaMat, viaMat, viaMat, viaMat, glowMat('cable', 0.8)],
     max: 30,
     spacing: 24,
     place: (i, v, o) => {
@@ -118,6 +144,26 @@ export function makeViaduct(x, y, s0, s1, pierH = 20) {
       return true;
     },
   });
+  loadParts('firstpart.glb').then((parts) => {
+    const pier = partOf(parts, 'ViaductPier_Concrete');
+    if (!pier) return;
+    const set = (k, p, geo = p.geometry) => {
+      row.meshes[k].geometry = geo;
+      row.meshes[k].material = p.material;
+    };
+    set(0, pier, pier.geometry.clone().scale(1, pierH, 1).translate(0, PIER_TOP, 0));
+    ['Concrete', 'Dark', 'Metal', 'Wood'].forEach((m, k) => {
+      const p = partOf(parts, `Viaduct_${m}`);
+      if (p) set(1 + k, p);
+    });
+    const edge = partOf(parts, 'Viaduct_GlowEdge');
+    if (edge) {
+      const g = edge.geometry.clone();
+      g.deleteAttribute('color');
+      row.meshes[5].geometry = g;
+    }
+  });
+  return row;
 }
 
 export class BridgeLife {

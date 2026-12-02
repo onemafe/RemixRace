@@ -9,7 +9,7 @@ import os
 
 import bmesh
 import bpy
-from mathutils import Euler, Matrix
+from mathutils import Euler, Matrix, Vector
 
 
 def srgb(h):
@@ -180,6 +180,92 @@ def bake_ao(objects, distance=1.2, samples=48, ground=True):
     for o in hidden:
         o.hide_render = False
     sc.render.engine = prev_engine
+
+
+# ---------------------------------------------------------------- modelling in game axes
+def G(x, y, z):
+    """game axes -> Blender axes"""
+    return (x, -z, y)
+
+
+class Obj:
+    """one modelled object = one Part per material, all in game axes (the script sets OBJ_MATS =
+    {name: material} and OBJ_COLL before building)"""
+
+    def __init__(self, name):
+        self.name = name
+        self.parts = {}
+
+    def p(self, m):
+        if m not in self.parts:
+            self.parts[m] = Part(OBJ_COLL, f"{self.name}_{m}", OBJ_MATS[m])
+        return self.parts[m]
+
+    def box(self, m, w, h, d, x, y, z, r=0.0, rot_z=0.0):
+        """box w (x) x h (y) x d (z) centred at (x, y, z); r > 0 rounds its edges; rot_z: tilt about
+        the game z axis (radians)"""
+        part = self.p(m)
+        mtx = Matrix.Translation(G(x, y, z)) @ Euler((0, -rot_z, 0)).to_matrix().to_4x4() @ Matrix.Diagonal((w, d, h, 1))
+        ret = bmesh.ops.create_cube(part.bm, size=1.0, matrix=mtx)
+        if r > 0:
+            verts = ret["verts"]
+            edges = list({e for v in verts for e in v.link_edges})
+            bmesh.ops.bevel(part.bm, geom=edges, offset=min(r, 0.45 * min(w, h, d)), segments=2, profile=0.5, affect="EDGES", clamp_overlap=True)
+
+    def vcyl(self, m, r, h, x, y, z, segs=12, r2=None):
+        """vertical cylinder (or cone with top radius r2) centred at (x, y, z)"""
+        self.p(m).cyl(r, h, G(x, y, z), segs=segs, axis="Z", r2=r2)
+
+    def tube(self, m, pts, r, segs=8):
+        """tube through game-axis points"""
+        part = self.p(m)
+        P = [Vector(G(*p)) for p in pts]
+        rings = []
+        for i, c in enumerate(P):
+            d = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized()
+            a = Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))
+            n = d.cross(a).normalized()
+            b = d.cross(n).normalized()
+            rings.append([tuple(c + r * (math.cos(2 * math.pi * k / segs) * n + math.sin(2 * math.pi * k / segs) * b)) for k in range(segs)])
+        part.loft(rings, cap=True)
+
+    def xcyl(self, m, r, length, x, y, z, segs=12):
+        """cylinder along the game x axis"""
+        self.p(m).cyl(r, length, G(x, y, z), segs=segs, axis="X")
+
+    def zcyl(self, m, r, length, x, y, z, segs=12):
+        """cylinder along the game z axis (= Blender Y)"""
+        self.p(m).cyl(r, length, G(x, y, z), segs=segs, axis="Y")
+
+    def prism(self, m, poly, z0, z1):
+        """a flat polygon in the game x-y plane (list of (x, y), may be concave, no holes) extruded
+        from z0 to z1"""
+        bm = self.p(m).bm
+        back = [bm.verts.new(G(x, y, z0)) for x, y in poly]
+        front = [bm.verts.new(G(x, y, z1)) for x, y in poly]
+        bm.faces.new(front)
+        bm.faces.new(list(reversed(back)))
+        n = len(poly)
+        for k in range(n):
+            bm.faces.new((back[k], back[(k + 1) % n], front[(k + 1) % n], front[k]))
+
+    def loft(self, m, rings, cap=True):
+        """loft through rings of game-axis points"""
+        self.p(m).loft([[G(*p) for p in r] for r in rings], cap=cap)
+
+    def build(self):
+        obs = []
+        for part in self.parts.values():
+            ob = part.build()
+            for poly in ob.data.polygons:
+                poly.use_smooth = True
+            try:
+                ob.data.set_sharp_from_angle(angle=math.radians(35))
+            except AttributeError:
+                pass
+            obs.append(ob)
+        return obs
+
 
 
 OUT_DIR = globals().get("OUT_DIR", "C:/Vibecoding/RemixRace/assets/blender")

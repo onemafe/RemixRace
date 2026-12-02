@@ -5,16 +5,17 @@
 //   mound   : road works: a dirt ramp with planks, cones and blinking lamps (static on the road)
 //   party   : an open convertible covered in speakers (no people in it): the speaker cones pump on the
 //             kick, the car bounces on its hydraulics and the rings glow on the hats
-// Warm look (look.js): no neon outlines. Trucks wear what real trucks wear (amber clearance lamps,
-// red/white reflective tape on the ramp edges); the party car is a cherry convertible with a wooden
-// jukebox-like sound system, its speaker rings lit like bulbs.
+// No neon outlines: the trucks wear what real trucks wear (amber clearance lamps, red / white
+// reflective tape on the ramp edges); the party car is a cherry convertible with a wooden jukebox-like
+// sound system, its speaker rings lit like bulbs.
+// Lights: `glow` parts keep their own colour (tail lights, clearance lamps, tape...); `accent` parts (the
+// chevrons up the ramps) take the light theme's accent colour (theme.js), so they turn pink or amber.
 // Shapes are described by a height profile along the vehicle (u = metres from its rear): Traffic uses
 // it for both riding on top and for collisions. Local model space: rear at z = +L/2, front at -L/2.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bendMaterial } from '../render/bend.js';
 import { glowMat, radialTexture } from '../world/Factories.js';
-import { WARM, col } from '../look.js';
 
 export const SPECIAL = {
   // self: own speed as a fraction of ours at the meeting beat (traffic is 0.5)
@@ -88,7 +89,7 @@ function wheel(x, z, r = 0.5, wd = 0.4) {
   const g = new THREE.CylinderGeometry(r, r, wd, 12).rotateZ(Math.PI / 2).translate(x, r, z);
   return paint(g, 0x14141a);
 }
-// warm look: red / white reflective tape along a ramp edge, cut into segments
+// red / white reflective tape along a ramp edge, cut into segments
 function tapeEdge(L, u0, h0, u1, h1, x, out) {
   const n = 8;
   for (let i = 0; i < n; i++) {
@@ -107,6 +108,7 @@ function carrierParts() {
   const body = [];
   const dark = [];
   const glow = [];
+  const accent = [];
   // tractor cab at the front, tucked under the top deck's nose
   body.push(box(-1.2, 1.2, 0.55, 2.5, z(18), z(14.2), 0xffffff));
   dark.push(box(-1.12, 1.12, 1.55, 2.3, z(18) - 0.02, z(17.4), 0x0c0d14)); // windscreen
@@ -119,8 +121,7 @@ function carrierParts() {
   body.push(rampPlate(L, 16.8, 2.8, 18, 3.1, w, 0.18, 0xffffff));
   for (const s of [-1, 1]) {
     dark.push(box(s * hw - 0.08, s * hw + 0.08, 0.9, 2.62, z(5.2), z(5)), box(s * hw - 0.08, s * hw + 0.08, 0.9, 2.62, z(11), z(10.8)), box(s * hw - 0.08, s * hw + 0.08, 0.9, 2.62, z(16.6), z(16.4)));
-    if (WARM) for (let u = 5.4; u < 16.8; u += 1.9) glow.push(box(s * hw - 0.07, s * hw + 0.07, 2.8, 2.95, z(u + 0.2), z(u), 0xffa043)); // clearance lamps
-    else glow.push(box(s * hw - 0.06, s * hw + 0.06, 2.8, 2.9, z(16.8), z(5), col(0xff4fa3))); // deck edge lights
+    for (let u = 5.4; u < 16.8; u += 1.9) glow.push(box(s * hw - 0.07, s * hw + 0.07, 2.8, 2.95, z(u + 0.2), z(u), 0xffa043)); // clearance lamps
   }
   // lower deck with two cars being carried
   body.push(box(-hw, hw, 0.85, 1.0, z(16.6), z(1.0), 0x9a9aa6));
@@ -132,15 +133,12 @@ function carrierParts() {
   body.push(rampPlate(L, 0, 0.2, 5, 2.8, w - 0.1, 0.16, 0xd8d8e0));
   for (const u of [0.4, 1.2, 2.0, 2.8, 3.6, 4.4]) {
     const h = 0.2 + (u / 5) * 2.6 + 0.02;
-    glow.push(rampPlate(L, u, h, u + 0.35, h + 0.18, w - 0.5, 0.04, col(0xff4fa3)));
+    accent.push(rampPlate(L, u, h, u + 0.35, h + 0.18, w - 0.5, 0.04, 0xffffff));
   }
-  for (const s of [-1, 1]) {
-    if (WARM) tapeEdge(L, 0, 0.24, 5, 2.84, s * (hw - 0.06), glow);
-    else glow.push(rampPlate(L, 0, 0.24, 5, 2.84, 0.1, 0.06, col(0xff4fa3), s * (hw - 0.06))); // ramp edges
-  }
+  for (const s of [-1, 1]) tapeEdge(L, 0, 0.24, 5, 2.84, s * (hw - 0.06), glow); // ramp edges
   for (const s of [-1, 1]) glow.push(rampPlate(L, 16.8, 2.84, 18, 3.14, 0.1, 0.06, 0xffcf5a, s * (hw - 0.06))); // nose kicker
   glow.push(box(-hw, -hw + 0.3, 0.5, 0.75, z(0.3), z(0.1), 0xff2030), box(hw - 0.3, hw, 0.5, 0.75, z(0.3), z(0.1), 0xff2030)); // tail lights
-  return { body: merge(body), dark: merge(dark), glow: merge(glow) };
+  return { body: merge(body), dark: merge(dark), glow: merge(glow), accent: merge(accent) };
 }
 
 function towParts() {
@@ -150,6 +148,7 @@ function towParts() {
   const body = [];
   const dark = [];
   const glow = [];
+  const accent = [];
   body.push(box(-1.2, 1.2, 0.5, 2.3, z(9), z(6.4), 0xffffff)); // cab
   dark.push(box(-1.12, 1.12, 1.45, 2.15, z(9) - 0.02, z(8.4), 0x0c0d14), box(-1.22, 1.22, 1.5, 2.1, z(8.2), z(6.8), 0x0c0d14));
   glow.push(box(-0.8, 0.8, 2.3, 2.45, z(7.9), z(7.5), 0xffa21f)); // beacon bar
@@ -160,15 +159,14 @@ function towParts() {
   body.push(rampPlate(L, 0, 0.15, 6.2, 2.5, w, 0.2, 0xffffff));
   for (const s of [-1, 1]) {
     dark.push(rampPlate(L, 3.4, 0.8, 5.4, 2.0, 0.18, 0.18, 0x2a2b33, s * 0.7));
-    if (WARM) tapeEdge(L, 0.1, 0.2, 6.1, 2.53, s * (hw - 0.05), glow);
-    else glow.push(rampPlate(L, 0.1, 0.2, 6.1, 2.53, 0.08, 0.05, 0xffa21f, s * (hw - 0.05))); // edge strips
+    tapeEdge(L, 0.1, 0.2, 6.1, 2.53, s * (hw - 0.05), glow); // edge tape
   }
   for (const u of [1.0, 2.4, 3.8, 5.2]) {
     const h = 0.15 + (u / 6.2) * 2.35 + 0.02;
-    glow.push(rampPlate(L, u, h, u + 0.35, h + 0.13, w - 0.6, 0.04, col(0xff4fa3)));
+    accent.push(rampPlate(L, u, h, u + 0.35, h + 0.13, w - 0.6, 0.04, 0xffffff));
   }
   glow.push(box(-hw, -hw + 0.3, 0.25, 0.45, z(0.15), z(0), 0xff2030), box(hw - 0.3, hw, 0.25, 0.45, z(0.15), z(0), 0xff2030));
-  return { body: merge(body), dark: merge(dark), glow: merge(glow) };
+  return { body: merge(body), dark: merge(dark), glow: merge(glow), accent: merge(accent) };
 }
 
 function moundParts() {
@@ -185,10 +183,11 @@ function moundParts() {
   for (const x of [-0.9, 0, 0.9]) body.push(rampPlate(L, 0.1, 0.06, L, 1.33, 0.7, 0.07, 0xc29a62, x));
   const dark = [];
   const glow = [];
+  const accent = [];
   for (const s of [-1, 1]) glow.push(rampPlate(L, 0.05, 0.1, L, 1.37, 0.1, 0.06, 0xffa21f, s * (hw - 0.15))); // edges
   for (const u of [0.6, 1.6, 2.6, 3.6]) {
     const h = (u / L) * 1.3 + 0.08;
-    glow.push(rampPlate(L, u, h, u + 0.3, h + 0.09, w - 0.7, 0.03, col(0xff4fa3)));
+    accent.push(rampPlate(L, u, h, u + 0.3, h + 0.09, w - 0.7, 0.03, 0xffffff));
   }
   glow.push(box(-hw + 0.1, hw - 0.1, 1.33, 1.43, L / 2 - L, L / 2 - L + 0.1, 0xffcf5a)); // lip
   // cones and a striped barrier beside it, blinking lamps on top
@@ -200,7 +199,7 @@ function moundParts() {
   }
   for (let k = 0; k < 5; k++) dark.push(box(-hw + k * (w / 5), -hw + (k + 1) * (w / 5), 0.55, 0.85, L / 2 + 1.5, L / 2 + 1.62, k % 2 ? 0xffffff : 0xff5a1a));
   dark.push(box(-hw, -hw + 0.08, 0, 0.55, L / 2 + 1.52, L / 2 + 1.6, 0x2a2b33), box(hw - 0.08, hw, 0, 0.55, L / 2 + 1.52, L / 2 + 1.6, 0x2a2b33));
-  return { body: merge(body), dark: merge(dark), glow: merge(glow) };
+  return { body: merge(body), dark: merge(dark), glow: merge(glow), accent: merge(accent) };
 }
 
 // speaker cones on the party car: [x, y, z, normal axis ('x' | 'z'), sign, radius]
@@ -230,15 +229,14 @@ function partyParts() {
   dark.push(box(-0.85, -0.1, 0.6, 1.1, -0.2, 0.5, 0x1a1a22), box(0.1, 0.85, 0.6, 1.1, -0.2, 0.5, 0x1a1a22)); // seats
   for (const [x, z] of [[-hw + 0.2, -1.45], [hw - 0.2, -1.45], [-hw + 0.2, 1.45], [hw - 0.2, 1.45]]) dark.push(wheel(x, z, 0.34, 0.3));
   // speaker stack on the trunk + the door / side speaker boxes
-  const cab = WARM ? 0x6a3f22 : 0x15151c; // warm: walnut cabinets
+  const cab = 0x6a3f22; // walnut cabinets
   dark.push(box(-0.95, 0.95, 0.88, 2.0, 1.1, 2.3, cab));
   dark.push(box(-0.24, 0.24, 2.0, 2.3, 2.0, 2.3, cab));
-  const trim = WARM ? 0xd9a050 : 0x3de8ff; // warm: brass
+  const trim = 0xd9a050; // brass
   glow.push(box(-0.97, 0.97, 1.98, 2.02, 1.08, 2.32, trim), box(-0.97, 0.97, 0.86, 0.9, 1.08, 2.32, trim)); // stack edges
   glow.push(box(-hw, -hw + 0.35, 0.55, 0.72, L / 2 - 0.32, L / 2 - 0.28, 0xff2030), box(hw - 0.35, hw, 0.55, 0.72, L / 2 - 0.32, L / 2 - 0.28, 0xff2030));
-  if (WARM) dark.push(box(-hw - 0.01, hw + 0.01, 0.6, 0.66, -L / 2 + 0.4, L / 2 - 0.3, 0xd8d2c6)); // chrome side trim
-  else glow.push(box(-hw - 0.01, hw + 0.01, 0.32, 0.38, -L / 2 + 0.4, L / 2 - 0.3, 0x9a6bff)); // underglow line
-  return { body: merge(body), dark: merge(dark), glow: merge(glow) };
+  dark.push(box(-hw - 0.01, hw + 0.01, 0.6, 0.66, -L / 2 + 0.4, L / 2 - 0.3, 0xd8d2c6)); // chrome side trim
+  return { body: merge(body), dark: merge(dark), glow: merge(glow) }; // (its accent: the speaker rings)
 }
 
 // One InstancedMesh per part and type. Body is tinted per instance (vertex colours x instance colour),
@@ -247,6 +245,7 @@ export function buildSpecialModels(scene, max = 8) {
   const paintMat = bendMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.25, vertexColors: true }));
   const darkMat = bendMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.2, vertexColors: true }));
   const glow = glowMat(0xffffff, 1, { vertexColors: true });
+  const accent = glowMat('accent', 1, { vertexColors: true }); // white vertex colour x the theme accent
   const mk = (g, m, shadow, n = max) => {
     const mesh = new THREE.InstancedMesh(g, m, n);
     mesh.frustumCulled = false;
@@ -262,6 +261,7 @@ export function buildSpecialModels(scene, max = 8) {
   for (const [type, fn] of Object.entries({ carrier: carrierParts, tow: towParts, mound: moundParts, party: partyParts })) {
     const p = fn();
     out[type] = { body: mk(p.body, paintMat, true), dark: mk(p.dark, darkMat, true), glow: mk(p.glow, glow, false) };
+    if (p.accent) out[type].accent = mk(p.accent, accent, false);
   }
   // party speaker cones: a dark cone with a glowing surround, facing +z in their own space
   const coneGeo = new THREE.CylinderGeometry(0.62, 1, 0.12, 16, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.04);

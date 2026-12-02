@@ -19,7 +19,7 @@ import { bendMaterial } from '../render/bend.js';
 import { glowMat, makeShadowMaterial } from '../world/Factories.js';
 import { LANES, laneX, AHEAD, BEHIND, hash } from '../world/road.js';
 import { SPECIAL, surfaceAt, buildSpecialModels, PARTY_CONES } from './SpecialCars.js';
-import { WARM, col } from '../look.js';
+import { ch } from '../theme.js';
 
 const CAR_HALF_W = 0.95;
 const CAR_HALF_L = 2.2;
@@ -62,7 +62,7 @@ const SPECIALS = [
   [397, 'tow'], // outro
   [405, 'party'],
 ];
-const BODY_SPECIAL = { carrier: new THREE.Color(0xe4e6f0), tow: new THREE.Color(0xf2c14e), mound: new THREE.Color(1, 1, 1), party: new THREE.Color(WARM ? 0xb3262f : 0x22c7c0) }; // warm: cherry red
+const BODY_SPECIAL = { carrier: new THREE.Color(0xe4e6f0), tow: new THREE.Color(0xf2c14e), mound: new THREE.Color(1, 1, 1), party: new THREE.Color(0xb3262f) }; // party: cherry red
 
 const DANCE = [0, 1, 0, -1];
 const DANCE_SECTIONS = new Set(['drop2', 'peak']);
@@ -323,11 +323,12 @@ export class Traffic {
     this._q = new THREE.Quaternion();
     this._s = new THREE.Vector3();
     this._c = new THREE.Color();
-    this._pink = new THREE.Color(col(0xff4fa3));
+    // light colours: live theme channels (theme.js), only ever copied from
+    this._pink = ch.accent;
     this._red = new THREE.Color(0xff2030);
     this._tail = new THREE.Color(0xff3355);
-    this._cyan = new THREE.Color(col(0x3de8ff));
-    this._violet = new THREE.Color(col(0x9a6bff));
+    this._cyan = ch.second;
+    this._violet = ch.third;
     this._amber = new THREE.Color(0xffa21f);
     this._e = new THREE.Euler();
     this._q2 = new THREE.Quaternion();
@@ -349,7 +350,8 @@ export class Traffic {
           return mesh ? mesh.geometry.clone().applyMatrix4(mesh.matrixWorld) : null;
         };
         const paint = bendMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, metalness: 0.25, vertexColors: true }));
-        const dark = bendMaterial(new THREE.MeshStandardMaterial({ color: 0x1a1b22, roughness: 0.3, metalness: 0.4, vertexColors: true }));
+        // white: the dark pieces carry their colours (glass, rubber, chrome, plates) in the vertex colours
+        const dark = bendMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.4, vertexColors: true }));
         const tail = glowMat(0xffffff, 1);
         const strip = glowMat(0xffffff, 1);
         const models = {};
@@ -397,12 +399,14 @@ export class Traffic {
     S.body.setMatrixAt(k, this._m);
     S.dark.setMatrixAt(k, this._m);
     S.glow.setMatrixAt(k, this._m);
+    S.accent?.setMatrixAt(k, this._m);
     S.body.setColorAt(k, BODY_SPECIAL[v.type]);
     let g;
     if (v.type === 'mound') g = 2 + 3 * fx.pulse + (fx.beat % 1 < 0.5 ? 2 : 0); // lamps blink on the beat
     else if (party) g = 2 + 6 * fx.hat + 5 * fx.pulse;
     else g = 2.4 + 4.5 * fx.pulse; // ramp edges and chevrons pump on the kick
     S.glow.setColorAt(k, this._c.setScalar(g * hit));
+    S.accent?.setColorAt(k, this._c);
 
     // light on the road: a runway glow leading into a ramp, a big underglow under the party car
     const np = this._np;

@@ -142,9 +142,30 @@ html, body {
 @media (pointer: coarse) { #news { width: clamp(200px, 34vw, 380px); } }
 @keyframes news-run { to { transform: translateX(-100%); } }
 
-/* warm look (look.js): the start screen, the title and the beat flash follow the sodium palette */
+/* warm light theme (theme.js): the start screen, the title and the beat flash follow the sodium palette */
+.overlay, #startBtn, .edit button, #cinema .flash, #cinema .title { transition: background 0.8s, box-shadow 0.8s, text-shadow 0.8s; }
 body.warm .overlay { background: radial-gradient(ellipse at center, rgba(50, 28, 10, 0.55), rgba(4, 4, 8, 0.92)); }
 body.warm #startBtn:not(:disabled) { background: #f0923a; box-shadow: 0 0 28px rgba(240, 146, 58, 0.55); }
 body.warm .edit button.on { background: rgba(240, 146, 58, 0.9); }
 body.warm #cinema .flash { background: #ffe2b8; }
 body.warm #cinema .title { text-shadow: 0 0 18px rgba(255, 160, 67, 0.5); }
+
+/* light theme pill during the ride (tap / T) */
+#themePill {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 5px 14px;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(255, 79, 163, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+body.warm #themePill { background: rgba(240, 146, 58, 0.35); }
+#themePill.hidden { display: none; }

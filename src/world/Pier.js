@@ -1,5 +1,6 @@
-// The pier ahead of the end lot: a wooden pier on piles runs from the beach out to sea, with a
-// Ferris wheel on the platform at its end. It is what the final crane camera rises to reveal.
+// The pier ahead of the end lot: a Ferris wheel on a boardwalk platform on the beach just past the
+// lot, and a wooden pier on piles running from it out to sea. It is what the final crane camera rises
+// to reveal: close enough to fill the right of the frame (and stay in it on narrower screens).
 // The wheel turns slowly; its rim lights chase round on the beat, and like the diner's neon they fade
 // out as the day takes over. Built in the end lot's local frame (z = 0 is our stall, x = world x).
 // Built from many boxes for clarity, then baked: the static parts are merged into one mesh per
@@ -12,12 +13,15 @@ import { glowMat } from './Factories.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 
-// deck from the beach out to sea, built towards -x; the end lot mirrors the group (scale.x = -1) so it
-// runs out to the right of the road: from the sand at x 66 over the water (from x 80) to x 112
-const PIER = { x0: -66, x1: -112, z: -160, w: 7, y: 3.2 };
-const PLAT = { w: 30, d: 26 }; // platform at the end (x along the pier, d across)
-const WHEEL = { r: 24, hub: 29, gondolas: 18, spokes: 18 }; // hub height above the deck
-const BULBS = 48; // rim lights
+// built towards -x; the end lot mirrors the group (scale.x = -1) so it stands right of the road: the
+// platform with the wheel on the sand from x 54 to 86, 80 m past our stall, the pier from its sea
+// edge over the water (from x 80) out to x 150
+const PLAT = { x: -70, w: 32, d: 24 }; // centre x, size along x and across
+const PIER = { x0: -86, x1: -150, z: -80, w: 7, y: 3.2 };
+// hub height above the deck. The final shot (camera ~120 m back, aimed low) fits a wheel this size
+// with room to spare under the letterbox and clear of the title card
+const WHEEL = { r: 18, hub: 23, gondolas: 16, spokes: 16 };
+const BULBS = 40; // rim lights
 
 export function makePier() {
   const g = new THREE.Group();
@@ -54,10 +58,18 @@ export function makePier() {
     g.add(b);
   }
 
-  // ---------------------------------------------------------------- platform at the end
-  const px = PIER.x1 - PLAT.w / 2 + 1;
+  // a lamp and a bench at the far end of the pier
+  box(steel, 0.12, 4, 0.12, PIER.x1 + 1.5, PIER.y + 2.2, PIER.z);
+  const endLamp = new THREE.Mesh(globe, lampMat);
+  endLamp.position.set(PIER.x1 + 1.5, PIER.y + 4.3, PIER.z);
+  g.add(endLamp);
+  box(wood, 0.6, 0.5, 3, PIER.x1 + 3.5, PIER.y + 0.45, PIER.z);
+
+  // ---------------------------------------------------------------- platform on the beach, with steps
+  const px = PLAT.x;
   box(wood, PLAT.w, 0.5, PLAT.d, px, PIER.y, PIER.z);
-  for (let x = PIER.x1; x > PIER.x1 - PLAT.w; x -= 6) {
+  for (let k = 0; k < 4; k++) box(wood, 1, 0.25, 8, px + PLAT.w / 2 + 0.5 + k, PIER.y - 0.6 - k * 0.8, PIER.z + 4);
+  for (let x = px + PLAT.w / 2 - 1; x > px - PLAT.w / 2; x -= 6) {
     for (let dz = -PLAT.d / 2 + 1; dz < PLAT.d / 2; dz += 6) box(pile, 0.5, PIER.y + 4, 0.5, x, (PIER.y - 4) / 2, PIER.z + dz);
   }
   // a little arcade hut with a striped awning and a neon strip, by the foot of the wheel

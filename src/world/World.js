@@ -36,6 +36,7 @@ import { lookUniforms, LAMP_N } from '../render/stylize.js';
 import { makeHalo, makeCone, glowUniforms } from './LampGlow.js';
 import { BridgeHarp } from './BridgeHarp.js';
 import { BridgeLife } from './BridgeLife.js';
+import { ShoreLife } from './ShoreLife.js';
 import { Vignettes } from './Vignettes.js';
 import { Clouds } from './Clouds.js';
 import { SkyLife } from './SkyLife.js';
@@ -82,6 +83,7 @@ export class World {
     this.mountains = new Mountains(this);
     this.harp = new BridgeHarp(scene, map, this.biomes);
     this.bridgeLife = new BridgeLife(scene, map, this.biomes);
+    this.shoreLife = new ShoreLife(this, map); // the waterfront where the bridge lands: quay, harbour, abutments
     this.vignettes = new Vignettes(scene, map, this.biomes); // train, paraglider, dolphins, yacht, stunt plane
     this.skyLife = new SkyLife(this, map);
     this.birds = new Birds(this, map);
@@ -546,6 +548,7 @@ export class World {
     this._updateLampLight(D, c);
     this.harp.update(c.t, D, c.beat);
     this.bridgeLife.update(c.t, D, c.beat, c, this.dummy);
+    this.shoreLife.update(c, D, camera, this.dummy);
     this.vignettes.update(c, D, camera, this.dummy);
     this.tunnelLights.update(D, () => 90 * (0.8 + c.pulse * 0.8));
     this.roadMat.userData.uniforms.uD.value = D;

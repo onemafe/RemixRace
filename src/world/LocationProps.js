@@ -419,9 +419,15 @@ export function createLocationProps(world) {
     BeachC: { x: 23 + 4.5 + 3.3 }, // surf shop with a deck
   };
   const lotStart = world.map.endDistance - 150; // the end lot's pad begins ~125 m before our stall
+  // the first houses of the town on the waterfront where the bridge comes down (right of the road,
+  // across from the quay), clear of the abutment
+  const quayB = biomes.byId('quay');
+  const quayTown = (s) => at(s).id === 'quay' && s > quayB.s0 + 30;
   const beachAt = (i, v) => {
     const s = i * BEACH_SPACING + (v ? 11 : 0);
-    if (at(s).id !== 'beach' || s > lotStart || (v && hash(i, 342) < 0.35)) return null;
+    if (quayTown(s)) {
+      if (hash(i, 346 + v) < (v ? 0.25 : 0.1)) return null;
+    } else if (at(s).id !== 'beach' || s > lotStart || (v && hash(i, 342) < 0.35)) return null;
     const types = Object.keys(BEACH);
     return types[Math.floor(hash(i, 341 + v * 7) * types.length)];
   };

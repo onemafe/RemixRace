@@ -210,9 +210,11 @@ export function makeEndLot(mats, PARK_X, map) {
     lot.add(hill);
   }
 
-  const palmMeshes = [pp.trunk, pp.crown].map((geo) => new THREE.InstancedMesh(geo, mats.silhouette, palmSpots.length));
+  // (none on the Ferris wheel's platform on the sand: x 54-86, z -92..-68, see Pier.js)
+  const palmsAt = palmSpots.filter(([x, z]) => !(x > 47 && z < -60 && z > -100));
+  const palmMeshes = [pp.trunk, pp.crown].map((geo) => new THREE.InstancedMesh(geo, mats.silhouette, palmsAt.length));
   const dm = new THREE.Object3D();
-  palmSpots.forEach(([x, z], k) => {
+  palmsAt.forEach(([x, z], k) => {
     const s = 0.85 + hash(k, 3) * 0.35;
     dm.position.set(x, 0, z);
     dm.scale.setScalar(s);

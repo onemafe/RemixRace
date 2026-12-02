@@ -111,7 +111,7 @@ export class CameraRig {
     if (c > 0) {
       // a slow crane straight up and back over our car that reveals the beach road, the pier with its
       // Ferris wheel out on the sea and the sunrise ahead. It stays fairly low and lifts its aim to
-      // the horizon, so the two cars sit in the lower third and the wheel in the upper left.
+      // the horizon, so the two cars sit in the lower third and the wheel in the upper right.
       this._pos.x += (p.x + pair - this._pos.x) * c;
       this._look.x += (p.x + pair - this._look.x) * c;
       this._pos.y += c * 7;

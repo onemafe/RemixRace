@@ -66,17 +66,17 @@ export const BIOME_DEFS = {
     lines: { L: false, R: false }, // the guitar plays on the bridge cables instead (BridgeHarp)
     curve: 0.8,
   },
-  // a short causeway over the bay between the second tunnel and the city: we burst out of the rock on
-  // the drop with the whole lit city across the water ahead
-  causeway: {
-    left: { kind: 'water', shore: 13, sand: 4 },
-    right: { kind: 'water', shore: 13, sand: 4 },
-    palms: { L: [0, 0], R: [0, 0] },
-    rail: { L: true, R: true },
+  // the waterfront where the bridge comes down (build-up into drop 2): a stone quay with a promenade
+  // along the bay on the left, the harbour in the water (ShoreLife); on the right the first houses of
+  // the town on a strip of sand (LocationProps beach-town rows). The city street begins on the drop.
+  quay: {
+    left: { kind: 'water', shore: 24, sand: 0 },
+    right: { kind: 'land', sand: 16 },
+    palms: { L: [0.7, 0], R: [0.5, 0] },
     lamps: true,
     reflectors: true,
-    lines: { L: false, R: false },
-    curve: 0.3,
+    lines: { L: true, R: true },
+    curve: 0.7,
   },
   downtown: {
     left: { kind: 'land' },
@@ -86,7 +86,7 @@ export const BIOME_DEFS = {
     lamps: true,
     reflectors: true,
     lines: { L: true, R: false },
-    curve: 0.3,
+    curve: 1, // gentle bends between the houses (World.js sweeps)
   },
   beach: {
     left: { kind: 'water', shore: 28, sand: 16 },
@@ -108,9 +108,8 @@ const SCHEDULE = [
   ['tunnel', 120], // last 2 bars of the groove
   ['coast', 128], // burst out of the tunnel on the first beat of drop 1
   ['bridge', 192], // the break
-  ['tunnel', 248], // through the headland in the build-up: light at the end of the tunnel
-  ['causeway', 256], // out into the light on the first beat of drop 2, the city across the water
-  ['downtown', 260], // drop 2 (and the peak)
+  ['quay', 248], // the bridge comes down onto the waterfront in the build-up
+  ['downtown', 260], // drop 2 lands on the quay with the street ahead: into the city a bar later
   ['beach', 384], // outro, towards the parking lot
 ];
 

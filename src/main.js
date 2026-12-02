@@ -237,8 +237,8 @@ function frame(now) {
   if (playing) conductor.setBass(bassRoll.bassLevel(t));
   // tunnel reverb: ramps over the first / last 15 m of the tunnel (the tail then rings past the exit)
   if (playing) {
-    const tun = world.biomes.byId('tunnel');
-    const into = THREE.MathUtils.clamp((D - tun.s0 + 5) / 15, 0, 1) * THREE.MathUtils.clamp((tun.s1 - D) / 15, 0, 1);
+    const tun = world.biomes.tunnelNear(D, 20);
+    const into = tun ? THREE.MathUtils.clamp((D - tun.s0 + 5) / 15, 0, 1) * THREE.MathUtils.clamp((tun.s1 - D) / 15, 0, 1) : 0;
     conductor.setReverb(into);
   }
   let hits = traffic.update(t, D, player.x, fxState, player.y);

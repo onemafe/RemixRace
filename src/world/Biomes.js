@@ -6,6 +6,7 @@
 // shore = |x| where the land ends, sand = width of the beach strip before the water.
 
 const KIND = { land: 0, water: 1, valley: 2 };
+export const GROUND_N = 12; // biome slots in the ground shader (Ground.js)
 
 export const BIOME_DEFS = {
   // mountain road from the gas station: no palms, power lines, peaks all around
@@ -65,6 +66,18 @@ export const BIOME_DEFS = {
     lines: { L: false, R: false }, // the guitar plays on the bridge cables instead (BridgeHarp)
     curve: 0.8,
   },
+  // a short causeway over the bay between the second tunnel and the city: we burst out of the rock on
+  // the drop with the whole lit city across the water ahead
+  causeway: {
+    left: { kind: 'water', shore: 13, sand: 4 },
+    right: { kind: 'water', shore: 13, sand: 4 },
+    palms: { L: [0, 0], R: [0, 0] },
+    rail: { L: true, R: true },
+    lamps: true,
+    reflectors: true,
+    lines: { L: false, R: false },
+    curve: 0.3,
+  },
   downtown: {
     left: { kind: 'land' },
     right: { kind: 'land' },
@@ -95,7 +108,9 @@ const SCHEDULE = [
   ['tunnel', 120], // last 2 bars of the groove
   ['coast', 128], // burst out of the tunnel on the first beat of drop 1
   ['bridge', 192], // the break
-  ['downtown', 256], // drop 2 (and the peak)
+  ['tunnel', 248], // through the headland in the build-up: light at the end of the tunnel
+  ['causeway', 256], // out into the light on the first beat of drop 2, the city across the water
+  ['downtown', 260], // drop 2 (and the peak)
   ['beach', 384], // outro, towards the parking lot
 ];
 
@@ -108,6 +123,13 @@ export class Biomes {
       ...BIOME_DEFS[id],
     }));
     this.list.forEach((b, i) => (b.s1 = i + 1 < this.list.length ? this.list[i + 1].s0 : 1e12));
+    this.tunnels = this.list.filter((b) => b.tunnel); // (byId('tunnel') is the first one)
+  }
+
+  // the tunnel we are in or near (within \`margin\` m of either portal), or null
+  tunnelNear(s, margin = 0) {
+    for (const t of this.tunnels) if (s > t.s0 - margin && s < t.s1 + margin) return t;
+    return null;
   }
 
   at(s) {
@@ -120,15 +142,15 @@ export class Biomes {
     return this.list.find((b) => b.id === id);
   }
 
-  // packed uniforms for the ground shader (max 8 biomes)
+  // packed uniforms for the ground shader (max GROUND_N biomes)
   groundUniforms() {
-    const S = new Float32Array(8).fill(1e12);
+    const S = new Float32Array(GROUND_N).fill(1e12);
     const Lp = [];
     const Rp = [];
     this.list.forEach((b, i) => {
       S[i] = i === 0 ? -1e12 : b.s0;
     });
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < GROUND_N; i++) {
       const b = this.list[Math.min(i, this.list.length - 1)];
       const pack = (side) => [KIND[side.kind], side.shore ?? 1e5, side.sand ?? 0];
       Lp.push(...pack(b.left));

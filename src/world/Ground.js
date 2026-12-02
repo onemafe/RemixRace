@@ -7,6 +7,7 @@ import { fogUniforms } from '../render/fog.js';
 import { CLOUD_GLSL, cloudUniforms } from '../render/cloudField.js';
 import { PALETTE } from './palette.js';
 import { AHEAD, BEHIND, STRIP_LEN } from './road.js';
+import { GROUND_N } from './Biomes.js';
 
 // x positions of the vertex columns: dense around the shorelines so the drop has a clean edge
 const XS = [0, 9.5, 11, 12, 13, 14, 15, 16.5, 18, 20, 23, 26, 29, 32, 34, 36, 40, 48, 60, 90, 150, 260, 450];
@@ -14,9 +15,9 @@ const XS = [0, 9.5, 11, 12, 13, 14, 15, 16.5, 18, 20, 23, 26, 29, 32, 34, 36, 40
 const vert = /* glsl */ `
   ${BEND_GLSL}
   uniform float uD;
-  uniform float uS[8];
-  uniform vec3 uL[8];
-  uniform vec3 uR[8];
+  uniform float uS[${GROUND_N}];
+  uniform vec3 uL[${GROUND_N}];
+  uniform vec3 uR[${GROUND_N}];
   varying vec3 vP;     // world x, world y, road distance s
   varying vec2 vXZ;    // world x, z
   varying float vDepth;
@@ -25,7 +26,7 @@ const vert = /* glsl */ `
     vec4 wp = modelMatrix * vec4(position, 1.0);
     float s = uD - wp.z;
     int bi = 0;
-    for (int i = 1; i < 8; i++) if (s >= uS[i]) bi = i;
+    for (int i = 1; i < ${GROUND_N}; i++) if (s >= uS[i]) bi = i;
     vec3 side = wp.x < 0.0 ? uL[bi] : uR[bi];
     float beyond = abs(wp.x) - side.y;
     if (side.x > 0.5) {
@@ -42,9 +43,9 @@ const vert = /* glsl */ `
 
 const frag = /* glsl */ `
   ${CLOUD_GLSL}
-  uniform float uS[8];
-  uniform vec3 uL[8];
-  uniform vec3 uR[8];
+  uniform float uS[${GROUND_N}];
+  uniform vec3 uL[${GROUND_N}];
+  uniform vec3 uR[${GROUND_N}];
   uniform vec3 uFog, uLand, uSand, uWater, uValley, uGlint, uSkyTop, uSkyMid, uSkyHor;
   uniform float uFogNear, uFogFar, uD;
   uniform vec3 uCam;
@@ -68,7 +69,7 @@ const frag = /* glsl */ `
   void main() {
     float s = vP.z;
     int bi = 0;
-    for (int i = 1; i < 8; i++) if (s >= uS[i]) bi = i;
+    for (int i = 1; i < ${GROUND_N}; i++) if (s >= uS[i]) bi = i;
     vec3 side = vP.x < 0.0 ? uL[bi] : uR[bi];
     float beyond = abs(vP.x) - side.y;
     // clouds overhead: sun shadows at dawn; at night they only dim the moon path on the water

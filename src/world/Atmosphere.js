@@ -44,6 +44,7 @@ const PINK_BIOME = {
   tunnel: [0xff8a3d, 0xffc08a],
   coast: [0xff5f9e, 0xffd0a8],
   bridge: [0xff9ccf, 0xfff1c9],
+  causeway: [0xff3d9a, 0xffd27a],
   downtown: [0xff3d9a, 0xffd27a],
   beach: [0xffa26b, 0xffe0b0],
 };
@@ -53,6 +54,7 @@ const WARM_BIOME = {
   tunnel: [0xff8a3d, 0xffc08a],
   coast: [0xffa94d, 0xffd49a],
   bridge: [0xffc46b, 0xfff1c9],
+  causeway: [0xff7a35, 0xffd27a],
   downtown: [0xff7a35, 0xffd27a],
   beach: [0xffa26b, 0xffe0b0],
 };

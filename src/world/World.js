@@ -102,10 +102,10 @@ export class World {
     // street lamps light the world analytically (render/stylize.js: no real lights); tunnel lights
     // are still real point lights sweeping past the car
     this.dawnOff = this.dawnOff.bind(this);
-    const tun = this.biomes.byId('tunnel');
     this.tunnelLights = new LightSweep(scene, 0xffa040, 1, 12, 16, (i) => {
       const s = i * 12 + 6;
-      return s > tun.s0 + 4 && s < tun.s1 - 4 ? { s, x: 0, y: 7.2 } : null;
+      const tun = this.biomes.tunnelNear(s);
+      return tun && s > tun.s0 + 4 && s < tun.s1 - 4 ? { s, x: 0, y: 7.2 } : null;
     });
   }
 
@@ -493,13 +493,18 @@ export class World {
     glowUniforms.uCone.value.x = THREE.MathUtils.smoothstep(w, 0.15, 0.8); // light cones only in real rain
   }
 
+  // a rock face at both ends of every tunnel (the exit one turned round)
   _portals() {
-    const t = this.biomes.byId('tunnel');
-    this.portalIn = makePortal(this.rockMat);
-    this.portalOut = makePortal(this.rockMat);
-    this.portalOut.rotation.y = Math.PI;
-    this.portalS = [t.s0, t.s1];
-    this.scene.add(this.portalIn, this.portalOut);
+    this.portals = [];
+    for (const t of this.biomes.tunnels) {
+      for (const [s, out] of [[t.s0, false], [t.s1, true]]) {
+        const p = makePortal(this.rockMat);
+        if (out) p.rotation.y = Math.PI;
+        p.userData.s = s;
+        this.portals.push(p);
+        this.scene.add(p);
+      }
+    }
   }
 
   _lots() {
@@ -524,8 +529,8 @@ export class World {
     if (this.endLot.visible) this.endLot.userData.update(c, this.dawnOff);
 
     // tunnel portals
-    [this.portalIn, this.portalOut].forEach((p, k) => {
-      const rel = this.portalS[k] - D;
+    this.portals.forEach((p) => {
+      const rel = p.userData.s - D;
       p.visible = rel > -40 && rel < AHEAD + 20;
       p.position.z = -rel;
     });

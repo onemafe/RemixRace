@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bendMaterial } from '../render/bend.js';
-import { glowMat, radialTexture } from '../world/Factories.js';
+import { glowMat, loadParts, partOf, radialTexture } from '../world/Factories.js';
 
 export const SPECIAL = {
   // self: own speed as a fraction of ours at the meeting beat (traffic is 0.5)
@@ -263,6 +263,19 @@ export function buildSpecialModels(scene, max = 8) {
     out[type] = { body: mk(p.body, paintMat, true), dark: mk(p.dark, darkMat, true), glow: mk(p.glow, glow, false) };
     if (p.accent) out[type].accent = mk(p.accent, accent, false);
   }
+  // the Blender models (tools/blender/build_special.py -> special.glb) replace the box geometry once
+  // loaded: same four slots per type, colours in the vertex colours (piece colour x AO), same drive
+  // surfaces (PROFILE)
+  const PREFIX = { carrier: 'Carrier', tow: 'Tow', mound: 'Mound', party: 'Party' };
+  const CAT = { body: 'Body', dark: 'Dark', glow: 'Glow', accent: 'Accent' };
+  loadParts('special.glb').then((parts) => {
+    for (const [type, pre] of Object.entries(PREFIX)) {
+      for (const [slot, mesh] of Object.entries(out[type])) {
+        const p = partOf(parts, `${pre}_${CAT[slot]}`);
+        if (p) mesh.geometry = p.geometry;
+      }
+    }
+  });
   // party speaker cones: a dark cone with a glowing surround, facing +z in their own space
   const coneGeo = new THREE.CylinderGeometry(0.62, 1, 0.12, 16, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.04);
   const ringGeo = new THREE.TorusGeometry(1, 0.1, 6, 20);

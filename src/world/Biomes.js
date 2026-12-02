@@ -3,7 +3,9 @@
 // prop is placed by road distance, a new biome simply appears on the horizon as we approach it.
 //
 // Side settings: kind 'land' | 'water' | 'valley' (cliff drop with city lights far below),
-// shore = |x| where the land ends, sand = width of the beach strip before the water.
+// palms: per side, two rows, each the share of palm spots that get one (0..1).
+// shore = |x| where the land ends, sand = width of the beach strip before the water (on 'land': the
+// width of the dunes from the road edge, so a coast never shows bare black ground on its inland side).
 
 const KIND = { land: 0, water: 1, valley: 2 };
 export const GROUND_N = 12; // biome slots in the ground shader (Ground.js)
@@ -47,13 +49,27 @@ export const BIOME_DEFS = {
     curve: 0.4,
   },
   coast: {
-    left: { kind: 'water', shore: 32, sand: 18 },
-    right: { kind: 'land' },
-    palms: { L: [1, 0], R: [1, 1] },
+    // a narrow beach (sparse palms), so the sea starts close: the fleet, the lighthouse
+    left: { kind: 'water', shore: 20, sand: 8 },
+    // landward: dune sand under the palms that thins into dark scrub (Ground: sand on 'land')
+    right: { kind: 'land', sand: 70 },
+    palms: { L: [0.45, 0], R: [1, 1] },
     lamps: true,
     reflectors: true,
     lines: { L: true, R: true },
     curve: 1.35,
+  },
+  // the second half of drop 1: the road runs along the foot of a sea cliff (rock wall close on the
+  // right), sea stacks and a rock arch stand in the water on the left (CoastLife)
+  seacliffs: {
+    left: { kind: 'water', shore: 20, sand: 7 },
+    right: { kind: 'land', sand: 10 },
+    palms: { L: [0.45, 0], R: [0, 0] },
+    rocksR: true,
+    lamps: true,
+    reflectors: true,
+    lines: { L: true, R: false },
+    curve: 1.25,
   },
   bridge: {
     // water right under the deck (BridgeHarp builds the girder and piers): the bridge climbs a hump
@@ -106,7 +122,8 @@ const SCHEDULE = [
   ['boulevard', 0],
   ['cliff', 64], // the kick comes in
   ['tunnel', 120], // last 2 bars of the groove
-  ['coast', 128], // burst out of the tunnel on the first beat of drop 1
+  ['coast', 128], // burst out of the tunnel on the first beat of drop 1: fishing village + lighthouse
+  ['seacliffs', 160], // second half of drop 1: under the sea cliff, sea stacks in the water
   ['bridge', 192], // the break
   ['quay', 248], // the bridge comes down onto the waterfront in the build-up
   ['downtown', 260], // drop 2 lands on the quay with the street ahead: into the city a bar later

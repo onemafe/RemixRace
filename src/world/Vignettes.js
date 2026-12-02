@@ -181,6 +181,7 @@ export class Vignettes {
     this.yachtS = this.sAt(YACHT_PASS) + 40;
     this.yachtT = map.timeAtBeat(YACHT_PASS);
     this.coast = biomes.byId('coast');
+    this.coastEnd = biomes.byId('seacliffs').s1; // the coast runs on under the sea cliff
 
     // ---- stunt plane with nav lights and a smoke trail
     const pl = makePropPlane();
@@ -308,7 +309,7 @@ export class Vignettes {
     // ---------------------------------------------------------------- coast yacht
     const ys = this.yachtS + 30 * (t - this.yachtT); // cruising our way: it stays in view for a while
     const yrel = ys - D;
-    this.yacht.visible = D > this.coast.s0 - 500 && D < this.coast.s1 && yrel > -120 && yrel < 600;
+    this.yacht.visible = D > this.coast.s0 - 500 && D < this.coastEnd && yrel > -120 && yrel < 600;
     if (this.yacht.visible) {
       this.yacht.position.set(-36, -1.4 + Math.sin(t * 1.3) * 0.15, -yrel); // right off the beach (water from 32 m)
       this.yacht.rotation.set(0, -0.05, Math.sin(t * 0.9) * 0.02);

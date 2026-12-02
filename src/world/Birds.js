@@ -125,6 +125,7 @@ export class Birds {
     const zone = (id, sides, x, y) => ({ b: world.biomes.byId(id), sides, x, y });
     this.gullZones = [
       zone('coast', [-1], null, [9, 18]), // over the shore line (x from the biome's shore)
+      zone('seacliffs', [-1], null, [9, 18]),
       zone('bridge', [-1, 1], [18, 60], [14, 32]), // over the water beside the deck
       zone('downtown', [-1, 1], [26, 70], [34, 62]), // above the roofs
       zone('beach', [-1, 1], null, [9, 20]),

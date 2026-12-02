@@ -1,21 +1,20 @@
 // Life around the bridge in the break:
 //   yacht      : a party yacht cruising close by on our left; its string lights dance on the hats
-//   lighthouse : a lighthouse on a rock island off the bridge on the left, which we drive past; its
-//                beam sweeps one full turn per bar, over the bridge
 //   train      : a night train on a viaduct parallel to the bridge that overtakes us; windows flash
 //                on the off-beat hats
+// (The lighthouse that stood off the bridge moved to the coast, bigger: world/CoastLife.js.)
 // All positions are functions of song position (seek-safe). The yacht, the train and its viaduct are
 // also used elsewhere (world/Vignettes.js): makeYacht(), makeTrain(), makeViaduct().
 
 import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
-import { glowMat, loadParts, makeSearchlightMaterial, partOf, partsGroup } from './Factories.js';
+import { glowMat, loadParts, partOf, partsGroup } from './Factories.js';
 import { PropRow } from './road.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 
-const TRAIN_X = 46;
+const TRAIN_X = 30; // close on the right (the pylons stand at ~15 m), was 46 m: too far to read
 const TRAIN_CARS = 7;
 const CAR_L = 22;
 const VIA_Y = 8; // viaduct deck above the water: our bridge climbs past it (and the train) up the hump
@@ -194,40 +193,6 @@ export class BridgeLife {
     this.yacht = yacht;
     this.root.add(yacht);
 
-    // ---------------------------------------------------------------- lighthouse
-    const lh = new THREE.Group();
-    const lhBody = new THREE.Group(); // blocking until the Blender lighthouse (sealife.glb) loads
-    // a tall crag (31 m): the tower stands clear of the bridge's 30 m hump
-    const rock = new THREE.Mesh(new THREE.ConeGeometry(24, 31, 7).translate(0, 12.5, 0), std({ color: 0x2c2f40, roughness: 0.95, flatShading: true }));
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.8, 30, 12).translate(0, 43, 0), std({ color: 0xece8e4, roughness: 0.6 }));
-    const band1 = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.5, 4, 12).translate(0, 37, 0), std({ color: 0xc8283c, roughness: 0.5 }));
-    const band2 = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 3.05, 4, 12).translate(0, 49, 0), std({ color: 0xc8283c, roughness: 0.5 }));
-    this.lamp = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.0, 3, 10).translate(0, 59.5, 0), glowMat(0xfff1c9, 3));
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(2.8, 3, 10).translate(0, 62.5, 0), std({ color: 0x1a1b22 }));
-    lhBody.add(rock, tower, band1, band2, cap);
-    lh.add(lhBody, this.lamp);
-    loadParts('sealife.glb').then((parts) => {
-      const model = partsGroup(parts, 'Lighthouse', (k) => (k === 'GlowWin' ? glowMat('window', 1.3) : null), { shadows: false });
-      if (!model) return;
-      lhBody.clear();
-      lhBody.add(model);
-    });
-    // the beam: a long cone from the lamp, rotating about the tower axis (+ a short back beam)
-    this.beamPivot = new THREE.Group();
-    this.beamPivot.position.y = 59.5;
-    this.beamMat = makeSearchlightMaterial();
-    this.beamMat.uniforms.uColor.value.set(0xfff1c9);
-    const beamGeo = new THREE.CylinderGeometry(26, 1.6, 520, 20, 1, true).translate(0, 260, 0).rotateZ(-Math.PI / 2 + 0.03);
-    const beam = new THREE.Mesh(beamGeo, this.beamMat);
-    const beam2 = beam.clone();
-    beam2.rotation.y = Math.PI;
-    this.beamPivot.add(beam, beam2);
-    lh.add(this.beamPivot);
-    this.lighthouse = lh;
-    // road distance we pass it at: halfway, up on the hump, where we look out over the sea
-    this.lhS = this.s0 + (this.s1 - this.s0) * 0.5;
-    this.root.add(lh);
-
     // ---------------------------------------------------------------- train viaduct + train
     this.piers = makeViaduct(TRAIN_X, VIA_Y, this.s0 - 40, this.s1 + 40);
     for (const m of this.piers.meshes) this.root.add(m);
@@ -257,16 +222,11 @@ export class BridgeLife {
     this.yacht.rotation.z = Math.sin(t * 0.9) * 0.02;
     danceLights(this.yachtLights, beat, fx.hat);
 
-    // lighthouse: on its crag 65 m left of the bridge (the island ends ~35 m out, clear of the pylons;
-    // the viaduct and the city are on the right), one turn per bar: the beam sweeps right over us
-    this.lighthouse.position.set(-65, -6, D - this.lhS);
-    this.beamPivot.rotation.y = -(beat / 4) * Math.PI * 2;
-    this.beamMat.uniforms.uI.value = 0.55 + fx.pulse * 0.25;
-
-    // train: comes up from behind and overtakes us (beats B+16 .. B+40), front relative to us
-    const k = ss(this.B + 16, this.B + 40, beat);
+    // train: bursts out of the sea cliff behind us as we reach the bridge (the viaduct starts where
+    // the rock wall ends) and overtakes us over the first bars of the break, front relative to us
+    const k = ss(this.B - 2, this.B + 22, beat);
     const front = THREE.MathUtils.lerp(220, -420, k); // world z of the nose (+ behind us)
-    this.train.visible = beat > this.B + 14 && beat < this.B + 42;
+    this.train.visible = beat > this.B - 4 && beat < this.B + 24;
     this.train.position.z = front + CAR_L / 2;
     this.winMat.color.copy(this.winMat.userData.baseColor).multiplyScalar(0.9 + fx.hat * 2.5);
   }

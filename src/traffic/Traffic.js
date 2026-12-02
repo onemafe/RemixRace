@@ -408,9 +408,10 @@ export class Traffic {
     S.glow.setColorAt(k, this._c.setScalar(g * hit));
     S.accent?.setColorAt(k, this._c);
 
-    // light on the road: a runway glow leading into a ramp (no underglow under the party car)
+    // light on the road: an amber glow leading into the road-works mound (none before the trucks'
+    // ramps, none under the party car)
     const np = this._np;
-    if (!party && np < SP.pool.instanceMatrix.count) {
+    if (v.type === 'mound' && np < SP.pool.instanceMatrix.count) {
       this._q2.identity();
       // behind the ramp's foot (rear is at zc + L/2, +z = towards us)
       this._m2.compose(this._p.set(x, 0.04, zc + v.L / 2 + 5), this._q2, this._s.set(v.w * 2.2, 1, 14));

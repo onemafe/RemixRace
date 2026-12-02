@@ -50,7 +50,8 @@ renderer.toneMappingExposure = 1.0;
 app.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 1000);
+// far 1800: the coast's lighthouse is in view from ~1.5 km (world/CoastLife.js)
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 1800);
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));

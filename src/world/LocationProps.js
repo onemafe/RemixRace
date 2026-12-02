@@ -108,7 +108,6 @@ export function createLocationProps(world) {
   const { biomes, mats } = world;
   const at = (s) => biomes.at(s);
   const rockMat = std({ color: 0x1b1630, roughness: 0.95 });
-  const concrete = std({ color: 0x17162a, roughness: 0.8 });
   const towerMat = makeTowerMaterial();
   neon.tunnel = glowMat(0xffe4f2, 1);
   neon.sign = neon.sign || glowMat('accent', 3);
@@ -116,7 +115,8 @@ export function createLocationProps(world) {
   const unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const rows = {};
 
-  // --- cliff: rock wall on the left, two layers of tilted blocks ---
+  // --- cliff: rock wall on the left (the serpentine) or on the right (the sea cliff along the coast),
+  // two layers of tilted blocks ---
   rows.rocks = new PropRow({
     parts: [unitBox],
     materials: [rockMat],
@@ -125,10 +125,12 @@ export function createLocationProps(world) {
     variants: 2,
     place: (i, v, o) => {
       const s = i * 9;
-      if (!at(s).rocksL) return false;
+      const b = at(s);
+      if (!b.rocksL && !b.rocksR) return false;
+      const side = b.rocksL ? -1 : 1;
       const w = 8 + hash(i, 70 + v) * 10;
       const h = v === 0 ? 9 + hash(i, 71) * 14 : 26 + hash(i, 72) * 24;
-      o.position.x = -(ROAD_HALF + 6 + v * 12 + w / 2 + hash(i, 73 + v) * 3);
+      o.position.x = side * (ROAD_HALF + 6 + v * 12 + w / 2 + hash(i, 73 + v) * 3);
       o.position.y = -2;
       o.scale.set(w, h + 2, 10 + hash(i, 74 + v) * 6);
       o.rotation.set((hash(i, 75 + v) - 0.5) * 0.15, hash(i, 76 + v) * 0.8, (hash(i, 77 + v) - 0.5) * 0.25);
@@ -194,42 +196,55 @@ export function createLocationProps(world) {
     },
   });
 
-  // --- tunnel: walls + ceiling, two light strips that strobe with the kick wave ---
-  const TW = ROAD_HALF + 2.4;
-  const wallL = new THREE.BoxGeometry(0.8, 7.6, 6.05).translate(-TW, 3.8, 0);
-  const wallR = new THREE.BoxGeometry(0.8, 7.6, 6.05).translate(TW, 3.8, 0);
-  const ceil = new THREE.BoxGeometry(TW * 2 + 0.8, 0.8, 6.05).translate(0, 7.9, 0);
-  const tunnelWall = std({ color: 0x4a4656, roughness: 0.55, metalness: 0.1 });
-  rows.tunnel = new PropRow({
-    parts: [wallL, wallR, ceil],
-    materials: [tunnelWall, tunnelWall, concrete],
-    max: 90,
-    spacing: 6,
-    place: (i) => at(i * 6).tunnel === true,
+  // --- tunnel: a bored rock tube with the portal mouth's profile (straight sides up to the springing,
+  // then the arch), so the mouth's rock and the inside meet without a gap. Chunky rock facets above a
+  // smooth concrete kerb; two light strips that strobe with the kick wave ---
+  const { geos: tubeGeos, wallX: TUBE_X, apexY: TUBE_TOP } = tunnelTubeGeometries(3);
+  const tubeMat = std({ color: 0xffffff, vertexColors: true, roughness: 0.95, flatShading: true, side: THREE.DoubleSide });
+  // a 6 m piece only where it lies wholly inside the tunnel: the portal slabs (14 m deep) cover the ends
+  const inTube = (i) => {
+    const t = biomes.tunnelNear(i * 6);
+    return !!t && i * 6 - 3 >= t.s0 && i * 6 + 3 <= t.s1;
+  };
+  // three variants of the piece (same end rings, so any two join), each also used turned round
+  tubeGeos.forEach((g, k) => {
+    rows[k ? `tunnel${k}` : 'tunnel'] = new PropRow({
+      parts: [g],
+      materials: [tubeMat],
+      max: 90,
+      spacing: 6,
+      place: (i, v, o) => {
+        if (!inTube(i) || Math.floor(hash(i, 600) * tubeGeos.length) !== k) return false;
+        if (hash(i, 601) < 0.5) o.rotation.y = Math.PI;
+        return true;
+      },
+    });
   });
-  // lighting: a central line of warm sodium lights in the ceiling (each is also a real point light,
-  // see World.tunnelLights) + two LED bands on each wall. The bands change colour every bar
-  // (pink / cyan / violet / amber) and a bright wave races forward along them on every kick.
+  // lighting: a central line of warm sodium lights in the crown (each is also a real point light,
+  // see World.tunnelLights) + two LED bands on each wall (one along the kerb, one on a rock ledge).
+  // The bands change colour every bar (pink / cyan / violet / amber) and a bright wave races forward
+  // along them on every kick.
   const sodium = glowMat(0xffa040, 1);
   rows.tunnelCeil = new PropRow({
-    parts: [new THREE.BoxGeometry(0.9, 0.1, 2.2).translate(0, 7.48, 0)],
+    parts: [new THREE.BoxGeometry(0.9, 0.1, 2.2).translate(0, TUBE_TOP - 0.15, 0)],
     materials: [sodium],
     max: 90,
     spacing: 6,
     brightMeshes: [0],
-    place: (i) => at(i * 6).tunnel === true,
+    place: inTube,
     bright: (s, i, v, c) => 2.4 + c.pulse * 1.2,
   });
   const band = (x, y) => new THREE.BoxGeometry(0.12, 0.16, 6.02).translate(x, y, 0);
   const ledMat = glowMat(0xffffff, 1);
   const BAR_COLS = [ch.accent, ch.second, ch.third, new THREE.Color(0xffb347)]; // live channels (read only)
+  const LX = TUBE_X - 0.05;
   rows.tunnelLeds = new PropRow({
-    parts: [band(-TW + 0.42, 1.3), band(TW - 0.42, 1.3), band(-TW + 0.42, 5.2), band(TW - 0.42, 5.2)],
+    parts: [band(-LX, 1.3), band(LX, 1.3), band(-LX, TUBE_LEDGE), band(LX, TUBE_LEDGE)],
     materials: [ledMat, ledMat, ledMat, ledMat],
     max: 90,
     spacing: 6,
     brightMeshes: [0, 1, 2, 3],
-    place: (i) => at(i * 6).tunnel === true,
+    place: inTube,
     bright: (s, i, v, c) => {
       const rel = s - c.D;
       const front = c.ph * 140;
@@ -244,7 +259,7 @@ export function createLocationProps(world) {
     materials: [groundBanded(glowMat(0xffa040, 0.12, { map: radialTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))],
     max: 90,
     spacing: 6,
-    place: (i) => at(i * 6).tunnel === true,
+    place: inTube,
   });
 
   // --- downtown: a street of 5-9 storey town houses (tools/blender/build_downtown.py ->
@@ -419,7 +434,11 @@ export function createLocationProps(world) {
     BeachC: { x: 23 + 4.5 + 3.3 }, // surf shop with a deck
   };
   const lotStart = world.map.endDistance - 150; // the end lot's pad begins ~125 m before our stall
-  // the first houses of the town on the waterfront where the bridge comes down (right of the road,
+  // the same houses make the fishing village on the dunes along the first half of the coast (right of
+  // the road, across from the lighthouse): looser, with gaps, and not before the tunnel's rock face
+  const coastB = biomes.byId('coast');
+  const village = (s) => at(s).id === 'coast' && s > coastB.s0 + 70;
+  // and the first houses of the town on the waterfront where the bridge comes down (right of the road,
   // across from the quay), clear of the abutment
   const quayB = biomes.byId('quay');
   const quayTown = (s) => at(s).id === 'quay' && s > quayB.s0 + 30;
@@ -427,6 +446,8 @@ export function createLocationProps(world) {
     const s = i * BEACH_SPACING + (v ? 11 : 0);
     if (quayTown(s)) {
       if (hash(i, 346 + v) < (v ? 0.25 : 0.1)) return null;
+    } else if (village(s)) {
+      if (hash(i, 343 + v) < (v ? 0.3 : 0.4)) return null;
     } else if (at(s).id !== 'beach' || s > lotStart || (v && hash(i, 342) < 0.35)) return null;
     const types = Object.keys(BEACH);
     return types[Math.floor(hash(i, 341 + v * 7) * types.length)];
@@ -437,6 +458,11 @@ export function createLocationProps(world) {
       if (!beach.ready || beachAt(i, v) !== type) return false;
       o.position.x = BEACH[type].x + v * 19; // the back row stands behind, in the gaps
       o.userData.dz = v ? 11 : 0;
+      if (village(i * BEACH_SPACING)) {
+        // a village, not a street: set back unevenly, each house turned a little
+        o.position.x += 2 + hash(i, 344 + v) * 9;
+        o.rotation.y = (hash(i, 345 + v) - 0.5) * 0.5;
+      }
       return true;
     };
     const main = new PropRow({
@@ -525,11 +551,83 @@ export function createLocationProps(world) {
   return { rows, towerMat, rockMat };
 }
 
+// The tunnel mouth's profile, shared by the portal and the tube inside (and by the Blender facade,
+// tools/blender/build_firstpart.py: OW 11.8, SPR 6, RISE 3.6): straight sides up to the springing,
+// then a half-ellipse arch.
+const PORTAL_OW = ROAD_HALF + 2.8; // half opening width
+const PORTAL_SPR = 6; // springing height
+const PORTAL_RISE = 3.6; // rise of the arch
+const TUBE_LEDGE = 5; // the rock ledge carrying the upper LED band
+
+// The tunnel's inside: 6 m pieces of a rock tube with the mouth's profile, pushed out a little and
+// roughened into chunky facets (flat shaded, a few rock tones per face) above a smooth concrete kerb.
+// The lamp line in the crown and the LED ledge stay on the profile so their fittings sit on the rock.
+// The end rings are the same in every variant and symmetric, so any piece joins any other either way
+// round. Returns `count` variants (non-indexed, vertex colours) + where the walls and the crown are.
+function tunnelTubeGeometries(count) {
+  const OW = PORTAL_OW, SPR = PORTAL_SPR, RISE = PORTAL_RISE;
+  const KERB = 1.6;
+  // the profile, left wall bottom -> arch -> right wall bottom: [x, y, outward nx, ny, roughness]
+  const prof = [];
+  const wall = [-0.6, KERB, 2.7, 3.9, TUBE_LEDGE];
+  const rough = (y) => (y <= KERB || y === TUBE_LEDGE ? 0 : 1);
+  for (const y of wall) prof.push([-OW, y, -1, 0, rough(y)]);
+  const NA = 12; // arch segments (even: one vertex right at the crown)
+  for (let j = 0; j <= NA; j++) {
+    const a = Math.PI - (Math.PI * j) / NA;
+    const nx = Math.cos(a) * RISE, ny = Math.sin(a) * OW, nl = Math.hypot(nx, ny);
+    prof.push([OW * Math.cos(a), SPR + RISE * Math.sin(a), nx / nl, ny / nl, j === NA / 2 ? 0 : 1]);
+  }
+  for (const y of [...wall].reverse()) prof.push([OW, y, 1, 0, rough(y)]);
+  const K = prof.length;
+
+  const RINGS = 4; // 1.5 m apart
+  const BASE = 0.15; // just outside the portal slab's hole (no z-fighting where they overlap)
+  const ring = (v, r) => {
+    const edge = r === 0 || r === RINGS;
+    return prof.map(([x, y, nx, ny, e], k) => {
+      const kk = edge ? Math.min(k, K - 1 - k) : k; // the end rings: symmetric, the same in every variant
+      const seed = edge ? 0 : 1 + v * RINGS + r;
+      const n = 0.75 * hash(kk * 31 + seed * 977, 610) + 0.25 * (0.5 + 0.5 * Math.sin(kk * 1.7 + seed * 2.3));
+      const d = BASE + e * (0.3 + 2.1 * n);
+      const z = -3 + r * 1.5 + (edge ? 0 : e * (hash(k * 31 + seed * 977, 611) - 0.5) * 0.9);
+      return [x + nx * d, y + ny * d, z];
+    });
+  };
+  const KERB_COL = new THREE.Color(0x77727f);
+  const ROCK = [0x4a475e, 0x666074, 0x37354a].map((c) => new THREE.Color(c));
+  const geos = [];
+  for (let v = 0; v < count; v++) {
+    const rings = [];
+    for (let r = 0; r <= RINGS; r++) rings.push(ring(v, r));
+    const pos = [], col = [];
+    for (let r = 0; r < RINGS; r++) {
+      for (let k = 0; k < K - 1; k++) {
+        const a = rings[r][k], b = rings[r][k + 1], c = rings[r + 1][k + 1], d = rings[r + 1][k];
+        const kerb = Math.max(prof[k][1], prof[k + 1][1]) <= KERB;
+        for (const [tri, t] of [[[a, b, c], 0], [[a, c, d], 1]]) {
+          const cc = kerb ? KERB_COL : ROCK[Math.floor(hash((v * RINGS + r) * 4096 + k * 2 + t, 612) * ROCK.length)];
+          for (const p of tri) {
+            pos.push(p[0], p[1], p[2]);
+            col.push(cc.r, cc.g, cc.b);
+          }
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    geos.push(g);
+  }
+  return { geos, wallX: OW + BASE, apexY: SPR + RISE + BASE };
+}
+
 // Tunnel portal: a rock face with the road-sized opening, placed at the tunnel's start and end.
 export function makePortal(rockMat) {
   // a rock face with a jagged mountain outline and an arched tunnel mouth, extruded into a slab,
   // with a concrete arch ring and a neon lip around the opening
-  const OW = ROAD_HALF + 2.8; // half opening width
+  const OW = PORTAL_OW; // half opening width
   const shape = new THREE.Shape();
   const N = 28;
   shape.moveTo(-150, -40);

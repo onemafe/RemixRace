@@ -36,9 +36,10 @@ import { lookUniforms, LAMP_N } from '../render/stylize.js';
 import { makeHalo, makeCone, glowUniforms } from './LampGlow.js';
 import { BridgeHarp } from './BridgeHarp.js';
 import { BridgeLife } from './BridgeLife.js';
+import { CoastLife } from './CoastLife.js';
+import { Ropeway } from './Ropeway.js';
 import { ShoreLife } from './ShoreLife.js';
 import { Vignettes } from './Vignettes.js';
-import { Ropeway } from './Ropeway.js';
 import { Clouds } from './Clouds.js';
 import { SkyLife } from './SkyLife.js';
 import { Birds } from './Birds.js';
@@ -84,8 +85,9 @@ export class World {
     this.mountains = new Mountains(this);
     this.harp = new BridgeHarp(scene, map, this.biomes);
     this.bridgeLife = new BridgeLife(scene, map, this.biomes);
-    this.shoreLife = new ShoreLife(this, map); // the waterfront where the bridge lands: quay, harbour, abutments
     this.ropeway = new Ropeway(this, map); // gondolas over the serpentine (we pass under them on bar 22)
+    this.coastLife = new CoastLife(this, map); // lighthouse + its signal on the clouds, fleet, jetties, sea stacks
+    this.shoreLife = new ShoreLife(this, map); // the waterfront where the bridge lands: quay, harbour, abutments
     this.vignettes = new Vignettes(scene, map, this.biomes); // train, paraglider, dolphins, yacht, stunt plane
     this.skyLife = new SkyLife(this, map);
     this.birds = new Birds(this, map);
@@ -109,7 +111,7 @@ export class World {
     this.tunnelLights = new LightSweep(scene, 0xffa040, 1, 12, 16, (i) => {
       const s = i * 12 + 6;
       const tun = this.biomes.tunnelNear(s);
-      return tun && s > tun.s0 + 4 && s < tun.s1 - 4 ? { s, x: 0, y: 7.2 } : null;
+      return tun && s > tun.s0 + 4 && s < tun.s1 - 4 ? { s, x: 0, y: 9 } : null; // just under the lamps in the crown
     });
   }
 
@@ -275,6 +277,7 @@ export class World {
 
     // Skyline towers with red beacons: the off-beat hats.
     this.beacons = [];
+    this.skyTowers = [];
     const beaconMat = (k) => {
       const m = new THREE.MeshBasicMaterial({ color: 0xff2a3a, fog: false });
       m.userData.k = k;
@@ -296,6 +299,7 @@ export class World {
       b.position.y = h * 1.25 + 1 + 40;
       t.add(b);
       this.beacons.push(b);
+      this.skyTowers.push(t);
       this.skyRig.add(t);
     });
 
@@ -403,7 +407,8 @@ export class World {
         if (hash(i, 11 + v) < 0.25) return false;
         if (this.inLot(i * 13, side)) return false;
         const pb = this.biomes.at(i * 13).palms;
-        if (!(side > 0 ? pb.R : pb.L)[row]) return false;
+        const dens = (side > 0 ? pb.R : pb.L)[row]; // share of the spots that get a palm
+        if (!dens || hash(i, 21 + v) > dens) return false;
         o.position.x = side * (ROAD_HALF + 6 + row * 9 + hash(i, 3 + v) * 4);
         o.userData.dz = hash(i, 5 + v) * 8;
         const sc = 0.8 + hash(i, 9 + v) * 0.5;
@@ -553,8 +558,9 @@ export class World {
     this._updateLampLight(D, c);
     this.harp.update(c.t, D, c.beat);
     this.bridgeLife.update(c.t, D, c.beat, c, this.dummy);
-    this.shoreLife.update(c, D, camera, this.dummy);
     this.ropeway.update(c, D);
+    this.coastLife.update(c, D, camera);
+    this.shoreLife.update(c, D, camera, this.dummy); // (after the coast: both set the sea's reflections)
     this.vignettes.update(c, D, camera, this.dummy);
     this.tunnelLights.update(D, () => 90 * (0.8 + c.pulse * 0.8));
     this.roadMat.userData.uniforms.uD.value = D;
@@ -574,25 +580,43 @@ export class World {
     const calm = Math.min(1, Math.max(0, (D - 60) / 200)) * Math.min(1, Math.max(0, (end - D - 60) / 300));
     // two smooth sweeps everywhere + a fast, deep left-right swing on the cliff serpentine (hairpin
     // after hairpin); all terms are sines of distance, so even the tight bends ease in and out
+    // while the lighthouse stands far out ahead the road holds still (CoastLife lhBend, from inside
+    // the tunnel): at that distance the smallest change of bend would slide it across the sea
+    const lhK = this.coastLife.lhBend(D);
     const cx =
-      ((Math.sin(D / 260) * 0.00026 + Math.sin(D / 113 + 1.3) * 0.0001) * this._curve +
+      ((Math.sin(D / 260) * 0.00026 + Math.sin(D / 113 + 1.3) * 0.0001) * this._curve * (1 - lhK) +
         (Math.sin(D / 92) * 0.00062 + Math.sin(D / 41 + 0.4) * 0.00016) * this._serp) *
       calm;
     // gentle rolling hills, plus a steady climb where a biome has one (the serpentine goes up into
     // the clouds towards the tunnel); the climb breathes a little so it never looks like a ramp
     const cy =
-      ((Math.sin(D / 610 + 0.7) * 0.00006 - 0.00002) * Math.min(1, this._curve) + this._hill * (0.00016 + Math.sin(D / 170) * 0.00004)) * calm;
+      ((Math.sin(D / 610 + 0.7) * 0.00006 * (1 - lhK) - 0.00002) * Math.min(1, this._curve) + // (still for the lighthouse too)
+        this._hill * (0.00016 + Math.sin(D / 170) * 0.00004)) * calm;
     bendUniforms.uBend.value.set(cx, cy);
 
     this.atmo.update(c.beat, D);
     this.sky.position.copy(camera.position);
     this.stars.position.copy(camera.position);
     this.skyRig.position.set(camera.position.x, 0, camera.position.z);
+    this._updateSkyline(D);
 
     this._updateSky(c);
     this.skyLife.update(c, D, camera);
     this.birds.update(c, D);
     this.clouds.update(c, D, camera, this.atmo, this.skyMat.uniforms, this.keyLight, this.beams, this.skyMat.uniforms.flash.value);
+  }
+
+  // the far skyline is the city: none along the coast (village, lighthouse, sea cliffs). The towers
+  // are gone when we come out of the first tunnel and rise again over the horizon as the bridge nears.
+  _updateSkyline(D) {
+    const c0 = this.biomes.byId('coast').s0;
+    const c1 = this.biomes.byId('bridge').s0;
+    const ss = THREE.MathUtils.smoothstep;
+    const k = ss(D, c0 - 140, c0 - 20) * (1 - ss(D, c1 - 520, c1 - 60)); // 1 = hidden
+    for (const t of this.skyTowers) {
+      t.visible = k < 0.995;
+      t.scale.y = Math.max(0.001, 1 - k);
+    }
   }
 
   // street lamp light (render/stylize.js): which of the next LAMP_N lamps of each row exist and are on,

@@ -9,8 +9,11 @@ import { PALETTE } from './palette.js';
 import { AHEAD, BEHIND, STRIP_LEN } from './road.js';
 import { GROUND_N } from './Biomes.js';
 
+export const REFL_N = 8; // lights reflected on the water (setReflections)
+
 // x positions of the vertex columns: dense around the shorelines so the drop has a clean edge
-const XS = [0, 9.5, 11, 12, 13, 14, 15, 16.5, 18, 20, 23, 26, 29, 32, 34, 36, 40, 48, 60, 90, 150, 260, 450];
+// (out to 1100 m: the lighthouse's island stands ~520 m out)
+const XS = [0, 9.5, 11, 12, 13, 14, 15, 16.5, 18, 20, 23, 26, 29, 32, 34, 36, 40, 48, 60, 90, 150, 260, 450, 700, 1100];
 
 const vert = /* glsl */ `
   ${BEND_GLSL}
@@ -50,6 +53,10 @@ const frag = /* glsl */ `
   uniform float uFogNear, uFogFar, uD;
   uniform vec3 uCam;
   uniform float uTime, uMoonAz, uLights, uDay;
+  // lights out on the water that the sea reflects (CoastLife: the lighthouse lamp, the fleet's
+  // string lights): scene x, y, z + strength, and colour
+  uniform vec4 uRefl[${REFL_N}];
+  uniform vec3 uReflCol[${REFL_N}];
   varying vec3 vP;
   varying vec2 vXZ;
   varying float vDepth;
@@ -76,9 +83,22 @@ const frag = /* glsl */ `
     float cloud = cloudShadowAt(vec3(vP.x, 0.0, uD - vP.z));
     float sunShade = 1.0 - uCloudShadow * cloud;
     vec3 col = uLand * (1.0 + uDay * 2.5 * sunShade);
+    vec3 glow = vec3(0.0); // light reflected on the water: added after the fog, so far lights still read
     float fogK = smoothstep(uFogNear, uFogFar, vDepth);
 
-    if (side.x > 0.5 && side.x < 1.5) {
+    if (side.x < 0.5 && side.z > 0.0) {
+      // dunes on the landward side of a coast: moonlit sand with soft drifts and darker scrub
+      // patches, thinning out into the dark land at a ragged edge 'sand' metres from the road
+      float d = abs(vP.x) - 9.0;
+      float n = fbm(vec2(vP.x * 0.045, s * 0.022));
+      float drift = noise(vec2(vP.x * 0.35 + s * 0.05, s * 0.11));
+      float edge = side.z * (0.75 + 0.5 * n);
+      float sandK = 1.0 - smoothstep(edge * 0.55, edge, d);
+      float scrub = smoothstep(0.55, 0.75, fbm(vec2(vP.x * 0.16 + 5.3, s * 0.09)));
+      vec3 dune = uSand * (1.0 + uDay * 3.0 * sunShade) * (0.78 + 0.3 * n + 0.12 * drift);
+      dune = mix(dune, mix(uLand, uSand, 0.35) * (1.0 + uDay * 2.5 * sunShade), scrub * 0.7);
+      col = mix(col, dune, sandK);
+    } else if (side.x > 0.5 && side.x < 1.5) {
       if (beyond < 0.0) {
         // the beach: pale (moonlit) sand, darker where the waves wet it, so the shore reads at night
         if (beyond > -side.z) {
@@ -97,7 +117,15 @@ const frag = /* glsl */ `
         float far = smoothstep(20.0, 360.0, vDepth);
         vec3 refl = mix(mix(uSkyTop, uSkyMid, 0.6), uSkyHor, far * far);
         float ripple = fbm(vec2(vP.x * 0.12 + uTime * 0.25, s * 0.05 - uTime * 0.15));
-        col = mix(uWater, refl, 0.5 + 0.4 * far) * (0.8 + 0.45 * ripple) * (1.0 - 0.35 * uCloudShadow * cloud);
+        // painted ripples: two tones instead of a smooth gradient, with thin pale outlines drifting
+        // over the surface (only near: further out they would shimmer)
+        float rw = fwidth(ripple) * 1.5 + 0.002;
+        float tone = smoothstep(0.5 - rw, 0.5 + rw, ripple);
+        col = mix(uWater, refl, 0.5 + 0.4 * far) * mix(0.84, 1.14, mix(ripple, tone, 0.6)) * (1.0 - 0.35 * uCloudShadow * cloud);
+        float rline = (1.0 - smoothstep(0.0, rw, abs(ripple - 0.62))) * (1.0 - smoothstep(40.0, 200.0, vDepth));
+        col += mix(uSkyHor, uGlint, 0.3) * rline * 0.22;
+        // shallows: a lighter teal band along the beach, fading out over the first 14 m
+        col = mix(col, vec3(0.07, 0.24, 0.3) * (1.0 + 2.0 * uDay), smoothstep(14.0, 0.0, beyond) * 0.4);
         // painted wave crests: short pale dashes in rows parallel to the shore, rolling in towards it
         // (rows every 9 m, wobbling along the shore, broken into dashes; they fade into the distance)
         float u = beyond + 2.5 * noise(vec2(s * 0.035, vP.x * 0.02)) + uTime * 1.6;
@@ -118,6 +146,22 @@ const frag = /* glsl */ `
         vec2 cell = floor(vec2(vP.x * 0.7, s * 0.35 + uTime * 0.8));
         float sparkle = step(0.8, hash(cell)) * (0.5 + 0.5 * sin(uTime * 9.0 + hash(cell + 3.1) * 40.0));
         col += uGlint * path * (0.35 + 2.4 * sparkle) * (0.6 + ripple) * (1.0 - 0.85 * cloud);
+        // lights on the water: a shimmering column on the surface below each light, from its mirror
+        // point towards us, broken into dashes by the ripples
+        float dp = length(rel);
+        for (int k = 0; k < ${REFL_N}; k++) {
+          vec4 L = uRefl[k];
+          if (L.w <= 0.0) continue;
+          vec2 rl = L.xz - uCam.xz;
+          float dl = length(rl);
+          float da = az - atan(rl.x, -rl.y);
+          float wk = 0.006 + 2.5 / max(dl, 1.0); // angular half width: about 2.5 m across
+          float across = exp(-da * da / (wk * wk));
+          float mirror = dl * uCam.y / (uCam.y + max(L.y, 0.5));
+          float along = smoothstep(mirror * 0.35, mirror, dp) * (1.0 - smoothstep(dl * 0.97, dl * 1.01, dp));
+          float dash = smoothstep(0.42, 0.7, noise(vec2(dp * 0.45 - uTime * 0.9, da * 90.0 + ripple * 3.0)));
+          glow += uReflCol[k] * L.w * across * along * (0.25 + 1.1 * dash);
+        }
         fogK *= 0.85;
       }
     } else if (side.x > 1.5 && beyond > 0.0) {
@@ -137,7 +181,7 @@ const frag = /* glsl */ `
       fogK *= 0.6;
     }
 
-    gl_FragColor = vec4(mix(col, uFog, fogK), 1.0);
+    gl_FragColor = vec4(mix(col, uFog, fogK) + glow * (1.0 - 0.5 * fogK), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
@@ -187,6 +231,8 @@ export class Ground {
         uTime: { value: 0 },
         uMoonAz: { value: Math.atan2(-170, 780) },
         uLights: { value: 2.2 },
+        uRefl: { value: Array.from({ length: REFL_N }, () => new THREE.Vector4()) },
+        uReflCol: { value: Array.from({ length: REFL_N }, () => new THREE.Color()) },
       },
       vertexShader: vert,
       fragmentShader: frag,
@@ -194,6 +240,20 @@ export class Ground {
     this.mesh = new THREE.Mesh(g, this.mat);
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
+  }
+
+  // lights the sea reflects this frame: [{ x, y, z (scene), i (strength), col: THREE.Color }]
+  setReflections(list) {
+    const u = this.mat.uniforms;
+    for (let k = 0; k < REFL_N; k++) {
+      const l = list[k];
+      if (!l) {
+        u.uRefl.value[k].w = 0;
+        continue;
+      }
+      u.uRefl.value[k].set(l.x, l.y, l.z, l.i);
+      u.uReflCol.value[k].copy(l.col);
+    }
   }
 
   update(D, t, camera) {

@@ -54,6 +54,17 @@ export class Clouds {
         uBeam: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) },
         uBeamCol: { value: ch.beam }, // live theme channel
         uBeamI: { value: 0 },
+        // a picture projected onto the deck (CoastLife: the lighthouse's signal, like a bat-signal):
+        // centre (scene x, z) on the deck, far direction from us, radii across / along, strength,
+        // colour, two pictures and the mix between them
+        uProjC: { value: new THREE.Vector2() },
+        uProjF: { value: new THREE.Vector2(0, -1) },
+        uProjR: { value: new THREE.Vector2(100, 100) },
+        uProjI: { value: 0 },
+        uProjCol: { value: new THREE.Color() },
+        uProjMix: { value: 0 },
+        uProjTex0: { value: null },
+        uProjTex1: { value: null },
       },
       vertexShader: /* glsl */ `
         varying vec3 vDir;
@@ -68,6 +79,10 @@ export class Clouds {
         uniform float uKeyAmt, uFlash, uFade, uBeamI, uPaint, uEdgeGlow;
         ${SOFT_STEPS_GLSL}
         uniform vec4 uBeam[6];
+        uniform vec2 uProjC, uProjF, uProjR;
+        uniform float uProjI, uProjMix;
+        uniform vec3 uProjCol;
+        uniform sampler2D uProjTex0, uProjTex1;
         varying vec3 vDir;
         void main() {
           vec3 d = normalize(vDir);
@@ -79,6 +94,24 @@ export class Clouds {
           float far = smoothstep(0.22, 0.03, d.y);
           n = mix(n, 0.48 + uCloudCover * 0.18, far * 0.75);
           float dens = cl_density(n);
+          // the projected picture: a disc on the deck, and a thicker patch of cloud round it to catch it
+          vec2 hit = vec2(uCam.x + d.x * t, uCam.z + d.z * t) - uProjC;
+          vec2 pl = vec2(dot(hit, vec2(-uProjF.y, uProjF.x)) / uProjR.x, dot(hit, uProjF) / uProjR.y);
+          float pr = length(pl);
+          float catchK = 0.0;
+          vec3 proj = vec3(0.0);
+          if (uProjI > 0.001 && pr < 1.6) {
+            catchK = smoothstep(1.45, 0.85, pr + (n - 0.5) * 0.5) * min(uProjI, 1.0);
+            dens = max(dens, catchK * 0.92);
+            float disc = smoothstep(1.0, 0.94, pr);
+            vec2 puv = vec2(0.5 + pl.x * 0.5, 0.5 - pl.y * 0.5); // seen from below: the near edge is the top
+            vec3 img = mix(texture2D(uProjTex0, puv).rgb, texture2D(uProjTex1, puv).rgb, uProjMix);
+            // bright parts of the picture go whiter (like the cover: white on pink), the rest takes the beam colour
+            vec3 lc = mix(uProjCol, vec3(1.0, 0.9, 0.95) * max(uProjCol.r, 0.6), 0.45 * img.r);
+            proj = lc * uProjI * disc * (0.3 + 0.9 * img) * (0.85 + 0.3 * n);
+            // a soft glow spilling round the rim
+            proj += uProjCol * uProjI * 0.25 * smoothstep(1.35, 0.95, pr) * (1.0 - disc);
+          }
           // painted: flat shapes with a crisp (anti-aliased) outline instead of a soft fade; the far
           // band at the horizon stays soft (it would only shimmer)
           float th = 0.74 - uCloudCover * 0.42;
@@ -110,6 +143,7 @@ export class Clouds {
             sp += uBeam[i].w * (exp(-a / 0.0004) + 0.3 * exp(-a / 0.004));
           }
           col += uBeamCol * sp * uBeamI * (0.4 + 0.6 * dens);
+          col = mix(col, col * 0.5, catchK * 0.6) + proj; // the patch is darker, so the picture pops
           // lightning inside the deck
           col += vec3(0.6, 0.66, 0.95) * uFlash * (0.4 + n) * 1.6;
           float alpha = dens * smoothstep(0.008, 0.1, d.y) * uFade;
@@ -126,6 +160,20 @@ export class Clouds {
     this._v = new THREE.Vector3();
     this._p = new THREE.Vector3();
     this._c = new THREE.Color();
+  }
+
+  // the lighthouse signal (CoastLife): { cx, cz, fx, fz, rx, rz, i, col, mix, tex0, tex1 }; i = 0 hides it
+  setProjector(p) {
+    const u = this.mat.uniforms;
+    u.uProjI.value = p.i;
+    if (p.i <= 0) return;
+    u.uProjC.value.set(p.cx, p.cz);
+    u.uProjF.value.set(p.fx, p.fz);
+    u.uProjR.value.set(p.rx, p.rz);
+    u.uProjCol.value.copy(p.col);
+    u.uProjMix.value = p.mix;
+    u.uProjTex0.value = p.tex0;
+    u.uProjTex1.value = p.tex1;
   }
 
   // atmo: Atmosphere (sun/moon dirs, sunUp, mist); sky: sky uniforms; beams: searchlight meshes

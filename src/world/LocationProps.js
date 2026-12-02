@@ -408,6 +408,70 @@ export function createLocationProps(world) {
     town.ready = ok;
   });
 
+  // --- the beach town: low pastel houses on the sand on the right, from the end of the city up to the
+  // end lot (tools/blender/build_beachtown.py -> beachtown.glb), same parts as the city houses
+  const beach = { ready: false };
+  const BEACH_SPACING = 23; // the stretch is short (~190 m): a close-set row, and a second one behind
+  const BEACH = {
+    // front (towards the road) 23 m out, behind the palms, lamps and power lines; d = depth, porch / deck
+    BeachA: { x: 23 + 5 + 2.4 }, // cottage with a porch
+    BeachB: { x: 23 + 6 }, // deco apartments
+    BeachC: { x: 23 + 4.5 + 3.3 }, // surf shop with a deck
+  };
+  const lotStart = world.map.endDistance - 150; // the end lot's pad begins ~125 m before our stall
+  const beachAt = (i, v) => {
+    const s = i * BEACH_SPACING + (v ? 11 : 0);
+    if (at(s).id !== 'beach' || s > lotStart || (v && hash(i, 342) < 0.35)) return null;
+    const types = Object.keys(BEACH);
+    return types[Math.floor(hash(i, 341 + v * 7) * types.length)];
+  };
+  const beachRows = {};
+  for (const type of Object.keys(BEACH)) {
+    const place = (i, v, o) => {
+      if (!beach.ready || beachAt(i, v) !== type) return false;
+      o.position.x = BEACH[type].x + v * 19; // the back row stands behind, in the gaps
+      o.userData.dz = v ? 11 : 0;
+      return true;
+    };
+    const main = new PropRow({
+      parts: [empty(), empty(), empty(), empty()],
+      materials: [mats.paint, houseWin, shopMat, signMat],
+      max: 16,
+      spacing: BEACH_SPACING,
+      variants: 2,
+      brightMeshes: [3],
+      place,
+      bright: (s, i, v, c) => 0.8 + c.pulse * 0.9,
+    });
+    const lamps = new PropRow({
+      parts: [empty()],
+      materials: [sign2Mat],
+      max: 16,
+      spacing: BEACH_SPACING,
+      variants: 2,
+      brightMeshes: [0],
+      place,
+      bright: (s, i, v, c) => 0.7 + c.hat * 1.3,
+    });
+    rows[`beach${type}`] = main;
+    rows[`beachLamps${type}`] = lamps;
+    beachRows[type] = { main, lamps };
+  }
+  loadParts('beachtown.glb').then((parts) => {
+    let ok = true;
+    for (const [type, { main, lamps }] of Object.entries(beachRows)) {
+      ['Paint', 'Win', 'GlowShop', 'GlowSign'].forEach((m, k) => {
+        const p = partOf(parts, `${type}_${m}`);
+        if (!p) return void (k === 0 && (ok = false));
+        main.meshes[k].geometry = p.geometry;
+        if (k === 0) main.meshes[k].material = p.material;
+      });
+      const l = partOf(parts, `${type}_GlowSign2`);
+      if (l) lamps.meshes[0].geometry = l.geometry;
+    }
+    beach.ready = ok;
+  });
+
   // --- cliff: banks of cloud drifting across the road (we are up in the clouds) ---
   // Soft sprites: transparent bottom edge (no hard line where they meet the asphalt) and they
   // dissolve as the camera gets close, so you drive through them instead of into a flat card.

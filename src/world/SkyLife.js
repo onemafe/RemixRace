@@ -3,12 +3,13 @@
 //                seen only as blinking red beacons. Far away, they ride with the camera.
 //   star       : one shooting star, the bar before the kick comes in.
 //   (the news helicopter downtown is gameplay now: traffic/HeliChase.js)
-//   banner     : dawn. A small plane on our right, flying our way, towing a banner with a line from the
-//                song; we slowly catch up with it (the sun's glare would swallow it over the sea).
+//   banner     : dawn. A small plane crossing the road ahead of us from right to left, towing a banner
+//                with a line from the song broadside to us; it holds its distance ahead while it
+//                crosses, so the banner reads left to right across the whole view.
 // Everything is a function of song time / distance, so seeking just works.
 import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
-import { radialTexture } from './Factories.js';
+import { glowMat, loadParts, partsGroup, radialTexture } from './Factories.js';
 
 const smooth = THREE.MathUtils.smoothstep;
 const BANNER_TEXT = 'Я СКОРО ПРИЕДУ';
@@ -75,17 +76,34 @@ function bannerTexture(text) {
   return t;
 }
 
-// small prop plane (the banner plane at dawn, the stunt plane over the bridge), nose to +z
+// small prop plane (the banner plane at dawn, the stunt plane over the bridge), nose to +z.
+// Blocking until the Blender model loads (tools/blender/build_skylife.py -> skylife.glb: a cream
+// high-wing taildragger with cherry-pink trim, nav lights on the wing tips); `prop` is the pivot the
+// callers spin about z.
 export function makePropPlane(white = std({ color: 0xf2eee8, roughness: 0.5 }), red = std({ color: 0xff3d6a, roughness: 0.5 })) {
   const plane = new THREE.Group();
-  plane.add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 7).translate(0, 0, 0), white));
-  plane.add(new THREE.Mesh(new THREE.BoxGeometry(11, 0.15, 1.5).translate(0, 0.45, 0.8), white));
-  plane.add(new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.12, 0.9).translate(0, 0.2, -3.1), white));
-  plane.add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.5, 1.0).translate(0, 0.9, -3.1), red));
-  plane.add(new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.3, 7.02), red)); // stripe
-  const prop = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.15, 0.08), std({ color: 0x222228 }));
+  const hull = new THREE.Group();
+  hull.add(
+    new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 7).translate(0, 0, 0), white),
+    new THREE.Mesh(new THREE.BoxGeometry(11, 0.15, 1.5).translate(0, 0.45, 0.8), white),
+    new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.12, 0.9).translate(0, 0.2, -3.1), white),
+    new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.5, 1.0).translate(0, 0.9, -3.1), red),
+    new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.3, 7.02), red), // stripe
+  );
+  const prop = new THREE.Group();
   prop.position.z = 3.6;
-  plane.add(prop);
+  prop.add(new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.15, 0.08), std({ color: 0x222228 })));
+  plane.add(hull, prop);
+  loadParts('skylife.glb').then((parts) => {
+    const glow = (k) => ({ GlowRed: glowMat(0xff2030, 2.2), GlowGreen: glowMat(0x30ff70, 1.6) })[k] ?? null;
+    const body = partsGroup(parts, 'Plane', glow, { shadows: false });
+    const blades = partsGroup(parts, 'PlaneProp', glow, { shadows: false });
+    if (!body || !blades) return;
+    hull.clear();
+    hull.add(body);
+    prop.clear();
+    prop.add(blades);
+  });
   return { group: plane, prop };
 }
 
@@ -121,7 +139,10 @@ export class SkyLife {
     // ---- banner plane (beach, dawn)
     this.banner = this._makeBanner();
     scene.add(this.banner.root);
-    this.bannerPath = { b0: 380, b1: 422, rel0: 400, rel1: -40 }; // metres ahead of us, by beat
+    // metres ahead of us (rel) and across the road (x), by beat: it holds ~95 m ahead (any further and
+    // the dawn haze washes the letters out) and crosses from right to left, the plane entering just
+    // off the right edge, the banner leaving off the left
+    this.bannerPath = { b0: 380, b1: 422, rel0: 100, rel1: 90, x0: 140, x1: -175, y: 24 };
 
     this._v = new THREE.Vector3();
     this._q = new THREE.Vector3();
@@ -196,10 +217,10 @@ export class SkyLife {
     b.root.visible = k > 0 && k < 1;
     if (!b.root.visible) return;
     const rel = THREE.MathUtils.lerp(p.rel0, p.rel1, k);
-    b.root.position.set(62, 32 + Math.sin(t * 0.5) * 1.2, -rel);
-    // modelled nose to +z: turned round to fly away from us, so the banner trails towards us and
-    // faces the road (-x) with the text reading left to right
-    b.root.rotation.set(0, Math.PI, Math.sin(t * 0.4) * 0.04);
+    b.root.position.set(THREE.MathUtils.lerp(p.x0, p.x1, k), p.y + Math.sin(t * 0.5) * 1.2, -rel);
+    // modelled nose to +z, the banner trailing behind (-z) and facing +x: yawed nose-left, so it
+    // flies across the road, the banner trails to its right, faces us and reads left to right
+    b.root.rotation.set(0, -Math.PI / 2, Math.sin(t * 0.4) * 0.04);
     b.prop.rotation.z = t * 45;
     // flutter: a travelling wave that grows towards the tail of the banner
     const pos = b.flag.geometry.attributes.position;

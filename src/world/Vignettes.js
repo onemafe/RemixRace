@@ -171,13 +171,13 @@ export class Vignettes {
     this.prop = pl.prop;
     const nav = (c, x) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), additive(c));
-      m.position.set(x, 0.5, 0.8);
+      m.position.set(x, 0.78, 1.15); // on the wing tips
       return m;
     };
-    this.navL = nav(new THREE.Color(3, 0.3, 0.3), 5.6); // nose +z: +x is the plane's left
-    this.navR = nav(new THREE.Color(0.3, 3, 0.6), -5.6);
+    this.navL = nav(new THREE.Color(3, 0.3, 0.3), 5.5); // nose +z: +x is the plane's left
+    this.navR = nav(new THREE.Color(0.3, 3, 0.6), -5.5);
     this.strobe = nav(new THREE.Color(3, 3, 3), 0);
-    this.strobe.position.set(0, 1.1, -3.2);
+    this.strobe.position.set(0, 1.62, -3.5); // top of the fin
     this.plane.add(this.navL, this.navR, this.strobe);
     this.root.add(this.plane);
     this.SMOKE = 46;

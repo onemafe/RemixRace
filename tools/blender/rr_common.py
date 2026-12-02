@@ -463,6 +463,71 @@ class Kit:
         return out
 
 
+class Hull:
+    """A lofted body along the game z axis (fuselages, hulls): stations (z, half width, centre y, half
+    height, superellipse exponent), smoothed with Catmull-Rom. Angles are degrees round the body:
+    0 = right side (+x), 90 = top."""
+
+    def __init__(self, stations, sub=3):
+        st = stations
+        out = []
+        n = len(st)
+        for i in range(n - 1):
+            p0, p1, p2, p3 = st[max(i - 1, 0)], st[i], st[i + 1], st[min(i + 2, n - 1)]
+            for k in range(sub):
+                t = k / sub
+                out.append(tuple(0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t ** 3) for a, b, c, d in zip(p0, p1, p2, p3)))
+        out.append(st[-1])
+        self.st = out
+
+    def at(self, z):
+        st = self.st
+        for a, b in zip(st, st[1:]):
+            if a[0] <= z <= b[0]:
+                f = (z - a[0]) / (b[0] - a[0])
+                return tuple(a[i] + (b[i] - a[i]) * f for i in range(5))
+        return st[0] if z < st[0][0] else st[-1]
+
+    @staticmethod
+    def pt(s, th, off=0.0):
+        """point on section s at angle th (radians), pushed out by off"""
+        z, hw, yc, hh, n = s
+        sup = lambda c: math.copysign(abs(c) ** (2 / n), c)
+        return ((hw + off) * sup(math.cos(th)), yc + (hh + off) * sup(math.sin(th)), z)
+
+    def point(self, z, deg, off=0.0):
+        return self.pt(self.at(z), math.radians(deg), off)
+
+    def surf_x(self, z, y):
+        """x of the right-hand surface at (z, y)"""
+        _, hw, yc, hh, n = self.at(z)
+        v = min(1.0, abs((y - yc) / hh))
+        return hw * (1 - v ** n) ** (1 / n)
+
+    def body(self, kit, cat, col, segs=32):
+        kit.loft(cat, col, [[self.pt(s, 2 * math.pi * j / segs) for j in range(segs)] for s in self.st], cap=True)
+
+    def patch(self, kit, cat, col, z0, z1, th0, th1, off=0.025, inner=-0.03, nth=8):
+        """a thin shell on the surface over z0..z1 and angles th0..th1 (degrees): windows, stripes,
+        seams. Follows the loft's own stations so it never sinks under the surface."""
+        zs = sorted({z0, z1} | {q[0] for q in self.st if z0 < q[0] < z1})
+        fine = [zs[0]]
+        for za, zb in zip(zs, zs[1:]):
+            n = max(1, int(math.ceil((zb - za) / 0.3)))
+            fine += [za + (zb - za) * (i + 1) / n for i in range(n)]
+        rings = []
+        for z in fine:
+            s = self.at(z)
+            ths = [math.radians(th0 + (th1 - th0) * j / nth) for j in range(nth + 1)]
+            rings.append([self.pt(s, t, off) for t in ths] + [self.pt(s, t, inner) for t in reversed(ths)])
+        kit.loft(cat, col, rings, cap=True)
+
+
+def mirror_deg(th0, th1):
+    """the same patch on the left side"""
+    return 180 - th1, 180 - th0
+
+
 def workbench_preview(width=1400, height=800):
     """Workbench + vertex colours; returns look(path, eye, target, lens) with eye / target in GAME axes"""
     sc = bpy.context.scene

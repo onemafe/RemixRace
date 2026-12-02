@@ -10,7 +10,7 @@ import cutsData from './data/cuts.json';
 import { TrackMap } from './core/TrackMap.js';
 import { Conductor } from './core/Conductor.js';
 import { World } from './world/World.js';
-import { makePlayerCar, makeGlowPool, makeShadowMaterial, neon, setGlow } from './world/Factories.js';
+import { makePlayerCar, makeShadowMaterial, neon } from './world/Factories.js';
 import { CameraRig } from './camera/CameraRig.js';
 import { Cinema } from './fx/Cinema.js';
 import { Traffic } from './traffic/Traffic.js';
@@ -82,13 +82,12 @@ const conductor = new Conductor({
 setRainEdit((b) => map.S(b));
 const world = new World(scene, renderer, map);
 const car = makePlayerCar(world.mats);
-const carPool = makeGlowPool();
 // contact shadow under the car (drawn before the additive glow pool)
 const carShadow = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 5.5).rotateX(-Math.PI / 2), makeShadowMaterial(0.85));
 carShadow.position.y = 0.025;
 carShadow.renderOrder = -1;
 carShadow.frustumCulled = false;
-scene.add(car, carShadow, carPool);
+scene.add(car, carShadow);
 const input = new Input(renderer.domElement);
 const player = new Player(car, input, map.endDistance);
 const fx = new BeatFX(map, renderer);
@@ -188,8 +187,6 @@ function frame(now) {
   fxState.beamLevel = fxState.beamLevel * (1 - fxState.buildup) + 1.5 * fxState.dropFlash;
   pink.update(playing ? dt : 0, t, B, D, player.x);
   rig.update(dt, fxState.beat, D, speed, fxState.pulse);
-  carPool.position.x = player.x;
-  carPool.rotation.y = car.rotation.y;
   carShadow.position.x = player.x;
   // contact shadow fades and spreads as we leave the road
   const lift = THREE.MathUtils.clamp(player.y / 4, 0, 1);
@@ -244,7 +241,6 @@ function frame(now) {
     const into = THREE.MathUtils.clamp((D - tun.s0 + 5) / 15, 0, 1) * THREE.MathUtils.clamp((tun.s1 - D) / 15, 0, 1);
     conductor.setReverb(into);
   }
-  setGlow(neon.pool, (0.12 + fxState.pulse * 1.1 + bassRoll.flash(t) * 0.7) * (1 - lift));
   let hits = traffic.update(t, D, player.x, fxState, player.y);
   setTailReflections(traffic.tailLights);
   // ride ramps, decks and roofs; fly off kickers. A landing drops a ring on the road.

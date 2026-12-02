@@ -283,7 +283,7 @@ export function buildSpecialModels(scene, max = 8) {
   const coneMat = bendMaterial(new THREE.MeshStandardMaterial({ color: 0x22222c, roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide }));
   out.cones = mk(coneGeo, coneMat, false, nCones);
   out.rings = mk(ringGeo, glowMat(0xffffff, 1), false, nCones);
-  // light pools on the road: a runway glow leading into each ramp, an underglow under the party car
+  // light pools on the road: a runway glow leading into each ramp
   const poolMat = groundBanded(bendMaterial(new THREE.MeshBasicMaterial({ map: radialTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
   out.pool = mk(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), poolMat, false, max * 2);
   out.pool.renderOrder = 1;

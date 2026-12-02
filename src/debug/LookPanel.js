@@ -14,7 +14,7 @@ const KNOBS = [
   ['Заполняющий свет ночью', 'ambient', 0, 1.5, 0.01],
   ['Отражения неба', 'env', 0, 1.5, 0.01],
   ['Тона света (toon)', 'toon', 0, 1, 0.01],
-  ['Мягкость перехода', 'toonSoft', 0.02, 0.5, 0.01],
+  ['Жёсткость переходов на объектах', 'hardness', 0, 1, 0.01],
   ['Обхват света (wrap)', 'toonWrap', 0, 1, 0.01],
   ['Тона от ближних ламп', 'toonLocal', 0, 1, 0.01],
   ['Затемнение у земли', 'contact', 0, 1, 0.01],
@@ -23,7 +23,6 @@ const KNOBS = [
   ['Свет ступенями'],
   ['Ступени света', 'bands', 0, 1, 0.01],
   ['Шаг ступени, стопы', 'bandStep', 0.2, 2, 0.05],
-  ['Мягкость края ступени', 'bandSoft', 0, 0.5, 0.01],
   ['Пятна на земле: уровни (0 = плавно)', 'groundBands', 0, 6, 1],
   ['Пятна на земле: мягкость края', 'groundBandSoft', 0, 0.5, 0.01],
   ['Палитра'],
@@ -71,6 +70,9 @@ const KNOBS = [
   ['Обводка: толщина', 'inkWidth', 0.5, 3, 0.1],
   ['Обводка: дальность, м', 'inkFar', 20, 400, 5],
   ['Обводка: чувствительность', 'inkEdge', 0.005, 0.2, 0.005],
+  ['Линии внутренних граней', 'crease', 0, 1, 0.01],
+  ['Линии граней: темнее заливки на', 'creaseDark', 0.2, 1, 0.01],
+  ['Линии граней: порог (меньше = больше линий)', 'creaseEdge', 0.0002, 0.01, 0.0001],
   ['Контраст', 'contrast', 0.7, 1.3, 0.01],
   ['Насыщенность', 'saturation', 0.5, 1.5, 0.01],
   ['Виньетка', 'vignette', 0, 1, 0.01],
@@ -115,7 +117,7 @@ export class LookPanel {
       const input = document.createElement('input');
       Object.assign(input, { type: 'range', min, max, step });
       input.style.cssText = 'width:100%;accent-color:#ff4fa3';
-      const show = () => (name.textContent = `${label}: ${(+get()).toFixed(step < 0.01 ? 3 : 2)}`);
+      const show = () => (name.textContent = `${label}: ${(+get()).toFixed(step < 0.001 ? 4 : step < 0.01 ? 3 : 2)}`);
       input.value = get();
       input.addEventListener('input', () => {
         look[key] = +input.value;

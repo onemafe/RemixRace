@@ -3,7 +3,9 @@
 //
 //   1. ink     : thin, soft outlines where something stands in front of something else (depth
 //                silhouettes only, never texture detail), plum / brown rather than black, only close
-//                to the camera (they fade out with distance) and never over lamps or glowing things
+//                to the camera (they fade out with distance) and never over lamps or glowing things.
+//                Inner edges (faces of one object meeting at an angle: a small kink in the depth, not
+//                a jump) get a line in the fill colour itself, only darker
 //   2. contrast: slightly softer contrast around mid grey (ACES after us is contrasty enough)
 //   3. split   : cool violet/teal shadows, rose (pink theme) or amber (warm theme) highlights
 //   4. film    : slightly softer saturation, lifted tinted blacks, a soft tinted vignette
@@ -45,6 +47,7 @@ const shader = {
     uInkWidth: { value: 1.0 }, // outline offset, CSS pixels
     uInkEdge: { value: new THREE.Vector2(0.04, 0.22) }, // relative depth step: no line -> full line
     uInkFade: { value: new THREE.Vector2(18, 110) }, // metres: full lines -> no lines
+    uCrease: { value: new THREE.Vector3(0.8, 0.0012, 0.62) }, // inner edge lines: strength, depth-kink threshold, darkness (fill x)
     uContrast: { value: 0.94 }, // log contrast around mid grey
     uLookSat: { value: 0.94 }, // overall saturation
     uVignette: { value: 0.55 },
@@ -69,6 +72,7 @@ const shader = {
     uniform float uSat, uDim, uFilm;
     uniform float uInk, uInkWidth, uContrast, uLookSat, uVignette;
     uniform vec2 uInkEdge, uInkFade;
+    uniform vec3 uCrease;
     uniform vec3 uShadowTint, uHighTint, uInkCol, uLift, uVigTint;
     uniform float uHasDepth, uPx;
     uniform vec2 uTexel, uNearFar;
@@ -96,7 +100,8 @@ const shader = {
 
         // ---- 1. ink: silhouettes from the depth buffer -------------------------------------------
         float ink = 0.0;
-        if (uInk * uHasDepth > 0.0) {
+        float crease = 0.0;
+        if ((uInk + uCrease.x) * uHasDepth > 0.0) {
           vec2 o = uTexel * uPx * uInkWidth;
           float wc = invDist(vUv);
           float wl = invDist(vUv - vec2(o.x, 0.0));
@@ -107,9 +112,13 @@ const shader = {
           // line wide, and never on the background behind it (nor on the sky)
           float e = (max(0.0, 2.0 * wc - wl - wr) + max(0.0, 2.0 * wc - wd - wu)) / wc;
           ink = smoothstep(uInkEdge.x, uInkEdge.y, e);
-          ink *= 1.0 - smoothstep(uInkFade.x, uInkFade.y, 1.0 / wc); // only close up
-          ink *= 1.0 - smoothstep(0.5, 1.6, l); // never over lamps, windows, neon or their halo
-          ink *= uInk * film;
+          float near = (1.0 - smoothstep(uInkFade.x, uInkFade.y, 1.0 / wc)) * (1.0 - smoothstep(0.5, 1.6, l)); // only close up, never over lights
+          // inner edges: a kink in the depth (both signs: ridges and valleys) that is not a jump.
+          // 1/distance is affine on any flat face, so only real edges between faces show
+          float k = (abs(2.0 * wc - wl - wr) + abs(2.0 * wc - wd - wu)) / wc;
+          crease = smoothstep(uCrease.y, uCrease.y * 2.5, k) * (1.0 - smoothstep(uInkEdge.x * 0.5, uInkEdge.x, k));
+          crease *= near * uCrease.x * film;
+          ink *= near * uInk * film;
         }
 
         // ---- 2. contrast, in log luminance ---------------------------------------------------------
@@ -120,7 +129,8 @@ const shader = {
         float hi = smoothstep(-5.0, 1.5, evOut);
         c *= mix(vec3(1.0), mix(uShadowTint, uHighTint, hi), film);
 
-        // ink after the tone shaping, so its colour doesn't depend on the tone it lands on
+        // lines after the tone shaping: inner edges in the fill colour, darker; silhouettes in ink
+        c *= mix(1.0, uCrease.z, crease);
         c *= mix(vec3(1.0), uInkCol, ink);
 
         // ---- 4. film -----------------------------------------------------------------------------

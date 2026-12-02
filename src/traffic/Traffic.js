@@ -408,18 +408,13 @@ export class Traffic {
     S.glow.setColorAt(k, this._c.setScalar(g * hit));
     S.accent?.setColorAt(k, this._c);
 
-    // light on the road: a runway glow leading into a ramp, a big underglow under the party car
+    // light on the road: a runway glow leading into a ramp (no underglow under the party car)
     const np = this._np;
-    if (np < SP.pool.instanceMatrix.count) {
+    if (!party && np < SP.pool.instanceMatrix.count) {
       this._q2.identity();
-      if (party) {
-        this._m2.compose(this._p.set(x, 0.04, zc), this._q2, this._s.set(5.5 * (1 + 0.25 * fx.pulse), 1, 8.5 * (1 + 0.25 * fx.pulse)));
-        this._c.copy(fx.bi % 2 ? this._cyan : this._violet).multiplyScalar((0.5 + 1.8 * fx.pulse + 0.8 * fx.hat) * hit);
-      } else {
-        // behind the ramp's foot (rear is at zc + L/2, +z = towards us)
-        this._m2.compose(this._p.set(x, 0.04, zc + v.L / 2 + 5), this._q2, this._s.set(v.w * 2.2, 1, 14));
-        this._c.copy(v.type === 'mound' ? this._amber : this._pink).multiplyScalar((0.45 + 1.1 * fx.pulse) * hit);
-      }
+      // behind the ramp's foot (rear is at zc + L/2, +z = towards us)
+      this._m2.compose(this._p.set(x, 0.04, zc + v.L / 2 + 5), this._q2, this._s.set(v.w * 2.2, 1, 14));
+      this._c.copy(v.type === 'mound' ? this._amber : this._pink).multiplyScalar((0.45 + 1.1 * fx.pulse) * hit);
       SP.pool.setMatrixAt(np, this._m2);
       SP.pool.setColorAt(np, this._c);
       this._np = np + 1;

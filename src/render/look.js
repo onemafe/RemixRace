@@ -26,7 +26,9 @@ export const look = {
   env: 0.6, // environment reflections on matte things (glossy ones keep theirs)
   toon: 0.75, // 0 smooth .. 1 hard tone bands (3 tones)
   toonWrap: 0.3, // how far the light wraps round (soft, a bit wider terminator)
-  toonSoft: 0.2, // width of the in-between shades
+  // hardness of the light transitions on objects: 0 soft gradients .. 1 clean cel edges (drives the
+  // width of the in-between shades and of the band edges)
+  hardness: 0.9,
   // near lights (lamps, headlights, tunnel, lots) light almost smoothly: their direction changes across
   // a flat panel, so tone steps would cut it diagonally. Only the moon / sun draws the 3-tone shapes.
   toonLocal: 0.15,
@@ -36,8 +38,7 @@ export const look = {
   rim: 0.35, // rim light on silhouettes, theme colour
   // light in pieces (cel look): all the light on a point snapped to flat levels
   bands: 1, // 0 smooth .. 1 flat levels
-  bandStep: 0.6, // stops between levels (smaller = more levels)
-  bandSoft: 0.04, // edge softness (fraction of a level)
+  bandStep: 0.8, // stops between levels (smaller = more levels)
   // ---- palette
   // base colours darker than the floor are lifted to it (hue kept), then a little more saturated, so
   // the night reads as colour, not as black. Metals are left alone; the road opts out (ST_NO_LIFT).
@@ -66,8 +67,8 @@ export const look = {
   wetRipple: 0.5, // wobble of the streak edges (ripples on the water)
   wetPatchy: 0.85, // patches: 0 = evenly wet, 1 = reflections only in the wet patches
   wetPatchSize: 1, // size of the wet patches (x)
-  // light and shade painted on the ground (glow pools under cars and lamps, contact shadows, the
-  // reflection streaks): flat levels with a crisp edge instead of a smooth blur
+  // light and shade painted on the ground (glow pools under cars and lamps, contact shadows): flat
+  // levels with a crisp edge instead of a smooth blur (the wet reflections stay soft)
   groundBands: 3, // levels (0 = smooth)
   groundBandSoft: 0.05, // edge softness (fraction of a level)
   // ---- glossy surfaces (car paint, glass, chrome)
@@ -90,6 +91,10 @@ export const look = {
   inkWidth: 1.0, // CSS pixels
   inkEdge: 0.04, // relative depth step that starts a line (lower = more lines)
   inkFar: 110, // m: lines fade out by here
+  // lines on inner edges (where faces of one object meet at an angle): the fill colour, darker
+  crease: 0.8, // strength
+  creaseDark: 0.62, // line colour = fill x this
+  creaseEdge: 0.0012, // how sharp an edge gets a line (lower = more lines)
   contrast: 0.94,
   saturation: 0.94,
   vignette: 0.55,
@@ -99,7 +104,9 @@ export const look = {
 export function applyLook(sunUp = 0, { bloom, grade } = {}) {
   const u = lookUniforms;
   const L = look;
-  u.uStToon.value.set(L.toon, L.toonWrap, L.toonSoft, L.toonLocal);
+  const soft = 1 - THREE.MathUtils.clamp(L.hardness, 0, 1);
+  u.uStToon.value.set(L.toon, L.toonWrap, 0.01 + 0.3 * soft, L.toonLocal); // in-between shades
+  u.uStBands.value.set(L.bands, L.bandStep, 0.25 * soft, 0); // band edges (never sharper than a pixel)
   u.uStShade.value.set(L.contact, L.contactHeight, L.shadowCrisp, 0);
   const a = THREE.MathUtils.lerp(L.ambient, L.ambientDay, sunUp);
   const t = L.ambientTint;
@@ -112,7 +119,6 @@ export function applyLook(sunUp = 0, { bloom, grade } = {}) {
   u.uStLampLook.value.set(L.lampBand, L.lampSpec, L.lampShadow, L.lampCone);
   u.uStAlbedo.value.set(L.albedoFloor, L.albedoSat, L.albedoLift, L.bakedAO);
   u.uStPaint.value.set(L.paintSpec, L.paintSpecGain, L.paintSky, L.paintHorizon);
-  u.uStBands.value.set(L.bands, L.bandStep, L.bandSoft, 0);
 
   skyFogUniforms.uFogLayers.value.set(L.fogLayers, L.fogLayerCount);
   glowUniforms.uHalo.value.set(L.haloSize, L.haloGain);
@@ -120,7 +126,7 @@ export function applyLook(sunUp = 0, { bloom, grade } = {}) {
   skyLook.uPaint.value = L.cloudPaint;
   skyLook.uEdgeGlow.value = L.cloudEdge;
   wetUniforms.uWetRefl.value.set(L.wetGain, L.wetStretch, L.wetWidth, L.wetRipple);
-  wetUniforms.uWetPatch.value.set(L.wetPatchy, L.wetPatchSize, Math.round(L.groundBands), L.groundBandSoft);
+  wetUniforms.uWetPatch.value.set(L.wetPatchy, L.wetPatchSize);
   groundBandUniforms.uGroundBands.value.set(Math.round(L.groundBands), L.groundBandSoft);
 
   if (bloom) {
@@ -134,6 +140,7 @@ export function applyLook(sunUp = 0, { bloom, grade } = {}) {
     g.uInkWidth.value = L.inkWidth;
     g.uInkEdge.value.x = L.inkEdge;
     g.uInkFade.value.y = L.inkFar;
+    g.uCrease.value.set(L.crease, L.creaseEdge, L.creaseDark);
     g.uContrast.value = L.contrast;
     g.uLookSat.value = L.saturation;
     g.uVignette.value = L.vignette;

@@ -357,48 +357,6 @@ export function makeTrafficVehicle(prefix, color, { tail = 0.25, strip = 0 } = {
   return g;
 }
 
-// Underglow: a soft rectangular halo hugging the car's outline, dimmer in the middle so the contact
-// shadow under the body still reads.
-let _underglow = null;
-function underglowTexture() {
-  if (_underglow) return _underglow;
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 256;
-  const g = c.getContext('2d');
-  g.filter = 'blur(14px)';
-  g.fillStyle = '#fff';
-  g.beginPath();
-  g.roundRect(26, 34, 76, 188, 14);
-  g.fill();
-  g.globalCompositeOperation = 'destination-out';
-  g.filter = 'blur(12px)';
-  g.fillStyle = 'rgba(0,0,0,0.6)';
-  g.beginPath();
-  g.roundRect(42, 62, 44, 132, 10);
-  g.fill();
-  _underglow = new THREE.CanvasTexture(c);
-  return _underglow;
-}
-
-// Glow pool on the asphalt around the player car (driven by the kick). Not parented to the car, so
-// it stays flat on the road when the car rolls (main.js copies the car's yaw).
-export function makeGlowPool() {
-  neon.pool = groundBanded(
-    glowMat('accent', 0.3, {
-      map: underglowTexture(),
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
-  const pool = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 6.6).rotateX(-Math.PI / 2), neon.pool);
-  pool.position.y = 0.04;
-  pool.name = 'CarGlowPool';
-  pool.frustumCulled = false;
-  return pool;
-}
-
 export function makeParkedCar(mats, color) {
   const mat =
     color === undefined

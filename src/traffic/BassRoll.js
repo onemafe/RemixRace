@@ -110,11 +110,6 @@ export class BassRoll {
     return 1 + BOOST * Math.exp(-Math.max(0, t - this._lastCatch) * 5);
   }
 
-  // glow flash for the car's light pool after a catch (0..1)
-  flash(t) {
-    return Math.exp(-Math.max(0, t - this._lastCatch) * 6);
-  }
-
   _resync(D) {
     this.items.forEach((it, i) => {
       this.state[i] = it.s < D - CAR_HALF_L ? 2 : 0;

@@ -27,7 +27,7 @@ export const wetUniforms = {
   uTailP: { value: Array.from({ length: TAIL_N }, () => new THREE.Vector4()) }, // x, y, z (world), half width (0 = off)
   uTailC: { value: Array.from({ length: TAIL_N }, () => new THREE.Color()) },
   uEdgeGap: { value: new THREE.Vector4(-10, 85, 1e9, 1e9) }, // road distances without parapet on the right (the lots)
-  uWetPatch: { value: new THREE.Vector4(0.85, 1, 3, 0.06) }, // how much the dry parts lose (0 = evenly wet), patch size, flat levels of the streaks (0 = smooth), their edge softness
+  uWetPatch: { value: new THREE.Vector2(0.85, 1) }, // how much the dry parts lose (0 = evenly wet), patch size
 };
 
 export function makeRoadMaterial() {
@@ -64,13 +64,7 @@ export function makeRoadMaterial() {
         uniform vec3 uRefl;
         uniform vec3 uLampCol, uEdgeCol;
         uniform vec4 uWetRefl, uEdgeGap;
-        uniform vec4 uWetPatch;
-        // 0..1 in flat levels (uWetPatch.z of them), soft edge sw (fraction of a level)
-        float flatSteps(float v, float sw) {
-          if (uWetPatch.z < 0.5) return v;
-          float y = v * uWetPatch.z;
-          return (floor(y) + smoothstep(0.5 - sw, 0.5 + sw, fract(y))) / uWetPatch.z;
-        }
+        uniform vec2 uWetPatch;
         uniform vec4 uTailP[ ${TAIL_N} ];
         uniform vec3 uTailC[ ${TAIL_N} ];
         varying vec2 vRoad;
@@ -93,7 +87,7 @@ export function makeRoadMaterial() {
           across *= across;
           float d = (atan(P.y - X.y, along) - atan(C.y - X.y, vl)) / uWetRefl.y;
           float far = 1.0 - smoothstep(70.0, 200.0, length(P.xz - C.xz)); // far lights: no wall of light at the horizon
-          return flatSteps(across * exp(-d * d) * exp(-along / reach) * far, uWetPatch.w); // flat shapes, crisp edges
+          return across * exp(-d * d) * exp(-along / reach) * far;
         }
         // where the line from C through X (in plan) meets the row of lights at x = lx: their road
         // distance there, or -1e9 if that row is not ahead beyond X
@@ -124,8 +118,7 @@ export function makeRoadMaterial() {
         // wet patches: big soft blobs stretched along the road, more of them in the tyre tracks
         vec2 wq = rp / uWetPatch.y;
         float wn = rn(wq * vec2(0.16, 0.035) + 11.0) * 0.6 + rn(wq * vec2(0.45, 0.12) + 23.0) * 0.3 + rn(wq * vec2(1.3, 0.4)) * 0.1;
-        float pw = uWetPatch.z > 0.5 ? 0.03 : 0.1; // flat look: crisp patch edges
-        float wetPatch = smoothstep(0.52 - pw, 0.52 + pw, wn + 0.08 * track + 0.6 * puddle);
+        float wetPatch = smoothstep(0.42, 0.62, wn + 0.08 * track + 0.6 * puddle);
         // calm asphalt for the toon look: one soft tone variation, faint tracks, no patches or speckle
         diffuseColor.rgb *= (0.92 + 0.12 * tone + 0.03 * (grain - 0.5)) * (1.0 - 0.06 * track);
         diffuseColor.rgb *= 1.0 - 0.35 * uWet;           // wet asphalt is darker
@@ -146,7 +139,6 @@ export function makeRoadMaterial() {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.57) * (1.0 - 0.3 * uWet), dash);
         // and a soft glow of the edge neon, strongest in the puddles
         float edgeGlow = exp(-pow(abs(rp.x) - 9.2, 2.0) / 0.6);
-        { float ey = edgeGlow * 3.0; float esw = min(max(0.04, 0.75 * fwidth(ey)), 0.5); edgeGlow = mix(edgeGlow, (floor(ey) + smoothstep(0.5 - esw, 0.5 + esw, fract(ey))) / 3.0, step(0.5, uWetPatch.z)); }
         vec3 wetLight = uEdgeCol * edgeGlow * 0.35 * (uRefl.z + uWet * 0.35 + puddle);
 
         // ---- wet mirror: reflection streaks of the lights (see the header)

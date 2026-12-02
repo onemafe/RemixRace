@@ -77,7 +77,9 @@ export const BIOME_DEFS = {
   },
   beach: {
     left: { kind: 'water', shore: 28, sand: 16 },
-    right: { kind: 'land' },
+    // a wide beach on the right as well (the end lot stands on it), the sea beyond: the pier with the
+    // Ferris wheel runs out into it, right of the diner
+    right: { kind: 'water', shore: 80, sand: 69 },
     palms: { L: [1, 0], R: [1, 1] },
     lamps: true,
     reflectors: true,

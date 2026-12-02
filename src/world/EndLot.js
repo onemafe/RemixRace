@@ -1,7 +1,8 @@
 // End location: a beach diner at sunrise. We park next to the pink car (PARK_X, the stall to its
-// left), facing the diner. Around it: palms in the lot, lot lamps, and across the road a boardwalk on
-// the sand with a lifeguard tower, a volleyball net and a surfboard rack; gulls circle over the beach
-// in front of the sun.
+// left), facing the diner. The lot stands on the beach (sand and sea on both sides of the road): palms,
+// lot lamps, the pier with the Ferris wheel running out to sea on the right, and across the road a
+// boardwalk on the sand with a lifeguard tower, a volleyball net and a surfboard rack; gulls circle
+// over the beach in front of the sun.
 // After we stop, the lamps go out one by one on the beat (World.dawnOff, shared with the street lamps)
 // and the diner's neon slowly fades as the day takes over.
 // Local origin: z = 0 is our stall (s = end distance), x is world x (road centre = 0, lot on the right).
@@ -34,47 +35,6 @@ function neonText(lines, w, h) {
       g.fillText(text, w / 2, y);
     }
   });
-}
-
-// Facade with a window grid: map = wall + glass, emissiveMap = the windows that are lit.
-function facadeTextures(cols, floors, wall, seed) {
-  const W = 64 * cols;
-  const H = 96 * floors;
-  const mk = () => {
-    const c = document.createElement('canvas');
-    c.width = W;
-    c.height = H;
-    return c;
-  };
-  const a = mk();
-  const e = mk();
-  const ga = a.getContext('2d');
-  const ge = e.getContext('2d');
-  ga.fillStyle = '#' + new THREE.Color(wall).getHexString();
-  ga.fillRect(0, 0, W, H);
-  ge.fillStyle = '#000';
-  ge.fillRect(0, 0, W, H);
-  for (let r = 0; r < floors; r++) {
-    for (let k = 0; k < cols; k++) {
-      const x = k * 64 + 12;
-      const y = r * 96 + 22;
-      ga.fillStyle = '#2a2c3a';
-      ga.fillRect(x, y, 40, 52);
-      ga.fillStyle = 'rgba(255,255,255,0.18)';
-      ga.fillRect(x, y + 44, 40, 8); // sill
-      const lit = hash(k + r * 31, Math.floor(seed) & 1023) < 0.32;
-      if (lit) {
-        ge.fillStyle = hash(k, r + 7) < 0.5 ? '#ffd9a8' : '#ffe6c8';
-        ge.fillRect(x + 2, y + 2, 36, 40);
-      }
-    }
-  }
-  const tex = (c) => {
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  };
-  return { map: tex(a), emissiveMap: tex(e) };
 }
 
 // one gull: body + two wings hinged at the body (flap = rotation.z of the wing pivots)
@@ -216,90 +176,32 @@ export function makeEndLot(mats, PARK_X, map) {
   // along the lot edge at z 28..98: that's where we turn in from the road, from whichever lane)
   const palmSpots = [[11.6, -14], [44, 30], [46, 4], [45, -22], [19.6, -15], [46, -36], [11.6, -48],
     [11.6, 120], [45, 58], [45, 86], [45, 114]];
-  // palms along the side street behind the lot
-  for (let z = 132, k = 0; z > -270; z -= 21 + hash(k, 70) * 8, k++) palmSpots.push([58.5 + hash(k, 71) * 1.5, z]);
-  // (the town below adds its palms to palmSpots before they're instanced)
+  // a row of palms on the sand behind the lot
+  for (let z = 132, k = 0; z > -270; z -= 21 + hash(k, 70) * 8, k++) palmSpots.push([52 + hash(k, 71) * 3, z]);
+  // (the beach below adds a few more to palmSpots before they're instanced)
   // ------------------------------------------------------------------ parked cars along the approach
   const APPROACH = [[1, 'Sedan', 0xe8e4dc], [3, 'Sedan', 0x9b2335], [8, 'Van', 0x6f8f72], [12, 'Sedan', 0x3b3f58], [13, 'Sedan', 0xd9a441]];
   for (const [k, prefix, color] of APPROACH) {
     const c = makeTrafficVehicle(prefix, color, { tail: 0.08 });
     c.position.set(41.5, 0, 53 + k * 3.6);
-    c.rotation.y = -Math.PI / 2; // nose to the side street
+    c.rotation.y = -Math.PI / 2; // nose to the back of the lot
     lot.add(c);
   }
   for (let k = 0; k <= 16; k++) box(mats.paint, 5.6, 0.02, 0.14, 41.5, 0.02, 51.2 + k * 3.6);
 
-  // ------------------------------------------------------------------ the town behind the lot
-  // A side street along the back of the lot, then a beach town: motel, surf shop, deco apartments, a
-  // hotel tower, more blocks behind and low hills on the horizon. Windows are lit (kitchens waking up)
-  // and go out with the diner's neon as the day takes over.
-  const street = new THREE.Mesh(new THREE.PlaneGeometry(10, 420, 1, 60).rotateX(-Math.PI / 2), mats.lot);
-  street.position.set(52, 0.012, -70);
-  lot.add(street);
-  box(std({ color: 0x8a8790, roughness: 0.9 }), 0.4, 0.16, 420, 46.9, 0.08, -70); // curb
-  const town = []; // window materials, faded at dawn
-  const building = ([x, z, w, d, h, wall, floors, band]) => {
-    const wallMat = std({ color: wall, roughness: 0.85 });
-    box(wallMat, w, h, d, x, h / 2, z);
-    box(roof, w + 0.4, 0.3, d + 0.4, x, h + 0.15, z);
-    if (band !== undefined) box(std({ color: band, roughness: 0.6 }), w + 0.08, 0.5, d + 0.08, x, h - 0.9, z);
-    // facades towards the road (-x) and towards us (+z)
-    for (const [fw, px, pz, ry] of [[d, x - w / 2 - 0.03, z, -Math.PI / 2], [w, x, z + d / 2 + 0.03, 0]]) {
-      const cols = Math.max(2, Math.round(fw / 3.2));
-      const { map, emissiveMap } = facadeTextures(cols, floors, wall, x * 7 + z + fw);
-      const m = std({ map, emissiveMap, emissive: 0xffd2a0, emissiveIntensity: 1, roughness: 0.8 });
-      town.push(m);
-      const f = new THREE.Mesh(new THREE.PlaneGeometry(fw, h - 1.2), m);
-      f.position.set(px, (h - 1.2) / 2 + 0.3, pz);
-      f.rotation.y = ry;
-      lot.add(f);
-    }
-  };
-  [
-    [68, 40, 14, 60, 7.5, 0xf2bccb, 2, 0x5ec8c0], // motel
-    [65.5, -8, 10, 16, 4.6, 0xf2d27a, 1, 0xff6fae], // surf shop
-    [72, -46, 18, 30, 16, 0xf0ece4, 4, 0x5ec8c0], // deco apartments
-    [64.5, -80, 8, 10, 4.2, 0x8fd3c4, 1], // taco stand
-    [76, -122, 20, 40, 22, 0xf6cbb0, 6, 0xf0ece4], // apartments
-    [66, -174, 12, 40, 6.5, 0xcdbde8, 2], // shops
-    [96, -238, 24, 28, 40, 0xeceaf2, 11, 0x9ad8e8], // hotel tower
-    [116, 68, 18, 26, 12, 0xdcc4dc, 3],
-    [122, 14, 16, 30, 18, 0xf2e2c8, 5, 0xff9ab8],
-    [128, -58, 20, 24, 27, 0xcadde8, 7],
-    [134, -150, 22, 30, 14, 0xf2cac2, 4, 0x5ec8c0],
-    [154, 118, 20, 22, 9, 0xe8d8b8, 2],
-    [168, -220, 26, 30, 32, 0xe2dcec, 9],
-    [176, -40, 20, 26, 20, 0xf4d6c4, 5],
-    [184, 60, 22, 24, 15, 0xd4e4dc, 4],
-  ].forEach(building);
-  // a seaside park between the road and the side street, past the diner: lawn, paths, benches, palms
-  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(33, 215, 1, 40).rotateX(-Math.PI / 2), std({ color: 0x5f7a5c, roughness: 0.95 }));
-  lawn.position.set(29.5, 0.015, -167);
-  lot.add(lawn);
-  const pathMat = std({ color: 0xcdb8a8, roughness: 0.9 });
-  box(pathMat, 2.4, 0.03, 215, 29.5, 0.03, -167);
-  for (let z = -80; z > -270; z -= 48) box(pathMat, 33, 0.03, 2.2, 29.5, 0.03, z);
-  for (let z = -92; z > -270; z -= 24) {
-    box(wood, 0.6, 0.45, 1.8, 27.6, 0.25, z); // benches along the path
-    box(wood, 0.1, 0.5, 1.8, 27.3, 0.6, z);
-  }
-  for (let k = 0; k < 40; k++) {
-    const x = 16 + (k % 4) * 9.5 + hash(k, 80) * 3;
-    const z = -72 - Math.floor(k / 4) * 20 - hash(k, 81) * 8;
-    if (hash(k, 82) < 0.25 || Math.abs(x - 29.5) < 2.5) continue;
+  // ------------------------------------------------------------------ the beach behind the lot
+  // No town on the right any more: the lot stands on a wide beach that runs down to the sea (the pier
+  // goes out from it). A low kerb round the lot's open sides, palms on the sand.
+  const kerb = std({ color: 0xd8d0c4, roughness: 0.85 });
+  box(kerb, 0.35, 0.18, 180, 46, 0.09, 35); // along the back of the lot
+  box(kerb, 38, 0.18, 0.35, 27, 0.09, -55); // across its far end
+  for (let k = 0; k < 18; k++) {
+    const x = 50 + hash(k, 72) * 22;
+    const z = 110 - k * 22 - hash(k, 73) * 10;
+    if (hash(k, 74) < 0.3) continue;
     palmSpots.push([x, z]);
   }
-
-  // motel sign by the street
-  const motelTex = neonText([['MOTEL', 170, 150, 'second', '900 150px "Segoe UI", system-ui, sans-serif'], ['vacancy', 330, 90, 'accent']], 512, 420);
-  const motelMat = bendMaterial(new THREE.MeshBasicMaterial({ map: motelTex, transparent: true, depthWrite: false, color: new THREE.Color(2, 2, 2) }));
-  box(roof, 0.35, 10, 0.35, 59.5, 5, 74);
-  box(roof, 0.3, 4.2, 5.2, 59.5, 10.5, 74);
-  const motelSign = new THREE.Mesh(new THREE.PlaneGeometry(5, 4.1), motelMat);
-  motelSign.position.set(59.3, 10.5, 74);
-  motelSign.rotation.y = -Math.PI / 2;
-  lot.add(motelSign);
-  // low hills behind the town (the sky fog melts them into the dawn haze)
+  // low hills far off: headlands and islands across the sea on the right (the dawn haze melts them)
   const hillMat = std({ color: 0x6e5f80, roughness: 1 });
   for (const [x, z, sx, sy, sz] of [[300, -120, 150, 42, 110], [420, -380, 220, 75, 150], [260, -520, 180, 55, 120], [380, 120, 170, 38, 140], [520, -40, 200, 90, 160]]) {
     const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), hillMat);
@@ -396,13 +298,14 @@ export function makeEndLot(mats, PARK_X, map) {
 
   // ------------------------------------------------------------------ the pier with the Ferris wheel
   const pier = makePier();
+  pier.group.scale.x = -1; // out to sea on the right of the road (see Pier.js)
   lot.add(pier.group);
 
   // ------------------------------------------------------------------ gulls
   const gullMat = bendMaterial(new THREE.MeshBasicMaterial({ color: 0x3a2e3a }));
   const gulls = [];
   // flocks spread over the whole final view: over the beach ahead, out over the sea by the pier, above
-  // the town on the right and far ahead over the road (centre x, y, z; birds)
+  // the beach on the right and far ahead over the road (centre x, y, z; birds)
   const FLOCKS = [[-10, 22, -100, 7], [-70, 26, -170, 6], [55, 34, -60, 5], [8, 40, -260, 6], [-35, 18, -30, 4]];
   let k = 0;
   for (const [fx, fy, fz, n] of FLOCKS) for (let j = 0; j < n; j++, k++) {
@@ -433,8 +336,6 @@ export function makeEndLot(mats, PARK_X, map) {
     poleMat.color.setScalar(k);
     stripe.color.copy(stripe.userData.baseColor).multiplyScalar(fade);
     dinerL.intensity = 10 * (0.4 + 0.6 * fade);
-    for (const m of town) m.emissiveIntensity = 0.9 * fade;
-    motelMat.color.setScalar(k);
     pier.update(t, beat, fade);
     // gulls: slow circles, flapping in bursts, gliding in between
     for (const g of gulls) {

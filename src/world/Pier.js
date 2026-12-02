@@ -1,4 +1,4 @@
-// The pier ahead of the end lot: a wooden pier on piles runs from the boardwalk out to sea, with a
+// The pier ahead of the end lot: a wooden pier on piles runs from the beach out to sea, with a
 // Ferris wheel on the platform at its end. It is what the final crane camera rises to reveal.
 // The wheel turns slowly; its rim lights chase round on the beat, and like the diner's neon they fade
 // out as the day takes over. Built in the end lot's local frame (z = 0 is our stall, x = world x).
@@ -12,7 +12,9 @@ import { glowMat } from './Factories.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 
-const PIER = { x0: -22.5, x1: -96, z: -160, w: 7, y: 3.2 }; // deck from the boardwalk out to sea
+// deck from the beach out to sea, built towards -x; the end lot mirrors the group (scale.x = -1) so it
+// runs out to the right of the road: from the sand at x 66 over the water (from x 80) to x 112
+const PIER = { x0: -66, x1: -112, z: -160, w: 7, y: 3.2 };
 const PLAT = { w: 30, d: 26 }; // platform at the end (x along the pier, d across)
 const WHEEL = { r: 24, hub: 29, gondolas: 18, spokes: 18 }; // hub height above the deck
 const BULBS = 48; // rim lights

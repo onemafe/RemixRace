@@ -35,6 +35,7 @@ import { lookUniforms } from './render/stylize.js';
 import { look, applyLook } from './render/look.js';
 import { wetUniforms, TAIL_N } from './world/RoadMaterial.js';
 import { loading, screens } from './boot.js';
+import { perfOpts, PerfHud } from './debug/Perf.js';
 
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const _moonCol = new THREE.Color();
@@ -44,7 +45,8 @@ const _skyKey = new THREE.Color();
 const app = document.getElementById('app');
 // no canvas MSAA: the frame reaches the canvas as one full-screen quad; antialiasing is the FXAA pass
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.5 : 2));
+// (?dpr=<n> in the URL overrides the cap: debug/Perf.js)
+renderer.setPixelRatio(Math.min(devicePixelRatio, perfOpts.dpr ?? (isMobile ? 1.5 : 2)));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
@@ -58,6 +60,7 @@ const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 // bloom: soft glow round the light sources (halation)
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.75, 0.3, 1.0);
+bloom.enabled = perfOpts.bloom;
 composer.addPass(bloom);
 // painted look: ink outlines, themed split toning, vignette (+ hit penalty)
 const grade = createGradePass({ composer, camera });
@@ -65,11 +68,15 @@ grade.uniforms.uFilm.value = new URLSearchParams(location.search).get('look') ==
 composer.addPass(grade);
 // every knob of the look: render/look.js; L (or ?tune): sliders, saved in localStorage
 const lookPanel = new LookPanel();
+if (!perfOpts.ink) look.ink = look.crease = 0; // ?ink=0 (after the panel: it loads saved knobs)
+const perfHud = perfOpts.show ? new PerfHud(renderer) : null;
 composer.addPass(new OutputPass());
 // antialiasing, last (on the final sRGB image), on every device. Not MSAA on the composer targets: the
 // ink outlines need the scene depth as a texture, and resolving a multisampled depth into it fails on
 // some drivers (the whole frame came out NaN, i.e. black).
-composer.addPass(new FXAAPass());
+const fxaa = new FXAAPass();
+fxaa.enabled = perfOpts.fxaa;
+composer.addPass(fxaa);
 
 // ---------- game objects ----------
 // The game plays the short edit: it leaves whole bars out (src/data/cuts.json). The full track is kept
@@ -105,6 +112,7 @@ const _wq = new THREE.Quaternion();
 const _wy = new THREE.Vector3(0, 1, 0);
 const rig = new CameraRig(camera, player, map);
 const shadows = new Shadows(renderer, scene, isMobile ? 'low' : 'high');
+shadows.light.castShadow = perfOpts.shadows; // ?shadows=0 (before the warm-up: no recompile later)
 const spray = new Spray(scene);
 const pinkSpray = new Spray(scene, 1.4); // the pink car's wheels throw water too
 const exhaust = new Exhaust(scene);
@@ -183,11 +191,12 @@ let redraw = true;
 
 function frame(now) {
   requestAnimationFrame(frame);
+  const t0 = performance.now();
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   const themeFading = updateTheme(dt); // light-theme crossfade (also while paused / on the start screen)
   const idle = !running || conductor.paused || conductor.ended;
-  if (idle && !redraw && !themeFading && lookPanel.el.style.display !== 'block') return;
+  if (idle && !redraw && !themeFading && lookPanel.el.style.display !== 'block') return perfHud?.idle();
   redraw = false;
 
   const t = running ? map.songTime(conductor.time) : 0; // song time: the full-track clock, also in the edit
@@ -286,6 +295,7 @@ function frame(now) {
   if (!running) return;
   composer.render();
   news.render([rain.lines]); // live TV inset while we're in the helicopter's spotlight (after the main frame)
+  perfHud?.frame(t0, performance.now() - t0);
 }
 requestAnimationFrame(frame);
 

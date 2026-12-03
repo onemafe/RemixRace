@@ -69,6 +69,20 @@ body.warm #cinema .steer-hint.r { background: linear-gradient(to left, rgba(240,
   pointer-events: none;
 }
 .hidden { display: none; }
+/* ?perf (debug/Perf.js): frame time on the phone, above everything */
+.perf-hud {
+  position: fixed;
+  left: 8px;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  z-index: 100;
+  padding: 6px 8px;
+  font: 11px/1.4 ui-monospace, Consolas, monospace;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 6px;
+  white-space: pre;
+  pointer-events: none;
+}
 
 /* live news inset (fx/NewsCam.js): the WebGL picture is drawn in this box, the rest is DOM on top */
 #news {

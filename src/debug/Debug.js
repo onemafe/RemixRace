@@ -9,11 +9,12 @@ export class Debug {
     this.el = el;
     this.conductor = conductor;
     this.map = map;
-    this.visible = true;
+    // phones: hidden (no H key there); ?hud in the URL shows it anyway
+    this.visible = !matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).has('hud');
     this.frames = 0;
     this.fps = 0;
     this._fpsT = performance.now();
-    el.classList.remove('hidden');
+    el.classList.toggle('hidden', !this.visible);
 
     addEventListener('keydown', (e) => {
       if (e.repeat && e.code !== 'BracketLeft' && e.code !== 'BracketRight') return;

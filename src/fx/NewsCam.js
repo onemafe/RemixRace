@@ -1,7 +1,8 @@
 // Live TV inset while we're in the news helicopter's spotlight (traffic/HeliChase.js): a second
 // camera films us from high up beside the road, and its feed plays in a picture-in-picture in the
 // top-right corner with a LIVE badge, our on-air clock, the channel's bug and a ticker running the
-// song's lyrics (src/data/lyrics.txt; plain lines or LRC with timestamps). It rolls in when we catch
+// song's lyrics (src/data/lyrics.txt; plain lines or LRC with timestamps); on an upright phone it spans
+// the top of the screen (style.css). It rolls in when we catch
 // the beam and cuts away when we lose it.
 // Cost control: the feed is rendered into a small render target only every few frames (TV-like
 // judder is fine) without post-processing, shadow-map updates or the rain around the main camera,
@@ -33,10 +34,13 @@ export class NewsCam {
     if (!ON) return;
     this.renderer = renderer;
     this.scene = scene;
-    this.every = mobile ? 3 : 2; // render the feed every N frames
-    const W = mobile ? 360 : 576;
+    this.every = 2; // render the feed every other frame (every 3rd read as stutter on a phone at 30 fps)
+    const W = mobile ? 480 : 960; // the inset is big now: full width on an upright phone, half the screen on a PC
     this.rt = new THREE.WebGLRenderTarget(W, Math.round((W * 9) / 16), { type: THREE.HalfFloatType });
-    this.cam = new THREE.PerspectiveCamera(26, 16 / 9, 1, 900);
+    // far 260: the shot looks steeply down (its top edge meets the ground ~100 m away), so the sky dome
+    // and the cloud deck (spheres of ~900 m round the main camera, drawn full screen with heavy shaders)
+    // are clipped away and far scenery is culled: most of the cost of this second view
+    this.cam = new THREE.PerspectiveCamera(26, 16 / 9, 1, 260);
     this.look = new THREE.Vector3();
     this._v = new THREE.Vector3();
     this.frame = 0;

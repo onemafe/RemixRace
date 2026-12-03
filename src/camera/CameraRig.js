@@ -21,13 +21,24 @@ const CRANE_AFTER_STOP = [4, 60]; // beats after the car stops: final crane
 const PAIR_SHIFT = 1.8; // m: halfway to her stall
 const PAIR_EASE = [90, 8]; // metres before the stop: start / end of the move
 
+// Narrow screens (phones held upright). three.js fov is vertical, so at 9:19.5 the 16:9 framing keeps
+// barely 30 degrees across: only our own lane near the car. Every shot is therefore blended towards a
+// portrait framing by n (0 = 16:9 or wider, 1 = a tall phone): the lens is widened by a constant factor
+// in tan space (so all shots keep their relative zoom), the chase camera sits higher and further back
+// and looks along the road, aimed almost level (the car low in the frame with little asphalt under it,
+// the road ahead and some sky above), and the orbit / crane shots pull back so both cars and the wheel still fit across.
+const PORTRAIT_LENS = Math.tan(THREE.MathUtils.degToRad(41)) / Math.tan(THREE.MathUtils.degToRad(29)); // 58 -> 82 deg
+const portraitness = (aspect) => 1 - ss(0.5, 1.25, aspect);
+const CHASE = { y: [3.1, 6], z: [8.2, 12], lookY: [1.2, 4.7], lookZ: [-18, -26] }; // [16:9, portrait]
+const mix = (r, n) => r[0] + (r[1] - r[0]) * n;
+
 export class CameraRig {
   constructor(camera, player, map) {
     this.camera = camera;
     this.player = player;
     this.map = map;
-    this.chase = new THREE.Vector3(player.x * 0.9, 3.1, 8.2);
-    this.lookX = this.chase.x;
+    this.chaseX = player.x * 0.9;
+    this.lookX = this.chaseX;
     this._pos = new THREE.Vector3();
     this._look = new THREE.Vector3();
     this._orbit = new THREE.Vector3();
@@ -42,6 +53,7 @@ export class CameraRig {
   update(dt, beat, D, speed, pulse) {
     const cam = this.camera;
     const p = this.player;
+    const n = portraitness(cam.aspect);
 
     // --- chase pose (stateful smoothing on x only) ---
     // (in the end lot _follow is 1: the camera stays straight behind our car, then slides right to
@@ -53,15 +65,16 @@ export class CameraRig {
     const lookX = p.x * follow + pair;
     if (dt === 0 || Math.abs(D - (this._lastD ?? D)) > 50) {
       // paused / seek: snap, no drift
-      this.chase.x = camX;
+      this.chaseX = camX;
       this.lookX = lookX;
     }
     this._lastD = D;
-    this.chase.x += (camX - this.chase.x) * (1 - Math.exp(-3 * dt));
+    this.chaseX += (camX - this.chaseX) * (1 - Math.exp(-3 * dt));
     this.lookX += (lookX - this.lookX) * (1 - Math.exp(-4 * dt));
-    this._pos.copy(this.chase);
-    this._look.set(this.lookX, 1.2, -18);
-    let fov = 58 + (speed / MAX_SPEED) * 16 + pulse * 0.8;
+    this._pos.set(this.chaseX, mix(CHASE.y, n), mix(CHASE.z, n));
+    this._look.set(this.lookX, mix(CHASE.lookY, n), mix(CHASE.lookZ, n));
+    // (upright the lens is already wide: half the speed widening, or the edges stretch)
+    let fov = 58 + (speed / MAX_SPEED) * 16 * (1 - 0.5 * n) + pulse * 0.8;
 
     // --- intro orbit: blends into the chase pose ---
     const ib = this.map.introBeat(beat); // short edit: the intro is compressed
@@ -72,7 +85,7 @@ export class CameraRig {
       const hold = THREE.MathUtils.clamp((ib - HOLD[0]) / (HOLD[1] + HOLD_OVERLAP - HOLD[0]), 0, 1);
       const hk = 1 - (1 - hold) * (1 - hold);
       const th = (ORBIT_FROM - 0.45 * (1 - hk)) * (1 - k);
-      const r = 12 - 2.5 * hk - 1.3 * k;
+      const r = (12 - 2.5 * hk - 1.3 * k) * (1 + 0.35 * n * (1 - k));
       const h = 1.1 + 0.15 * hk + 1.85 * k;
       this._orbit.set(p.x + Math.sin(th) * r, h, Math.cos(th) * r);
       const w = ss(0.72, 1, k); // last part of the move lands exactly on the chase pose
@@ -97,8 +110,8 @@ export class CameraRig {
         const side = Math.sign(pc.x - p.x) || 1;
         // the swing round to her front three-quarter (for the wink), then a slow drift on
         const th = THREE.MathUtils.lerp(0.55, 2.25, ss(ORBIT[0], ORBIT[1], beat)) + 0.3 * ss(ORBIT[1] - 2, SHOT[1] + 1, beat);
-        const R = 9.5;
-        this._orbit.set(mx + side * Math.sin(th) * R, 1.7, mz + Math.cos(th) * R);
+        const R = 9.5 * (1 + 0.4 * n);
+        this._orbit.set(mx + side * Math.sin(th) * R, 1.7 + 1.2 * n, mz + Math.cos(th) * R);
         this._pos.lerp(this._orbit, w);
         this._look.lerp(new THREE.Vector3(mx, 0.8, mz), w);
         fov = THREE.MathUtils.lerp(fov, 48, w);
@@ -114,8 +127,10 @@ export class CameraRig {
       // the horizon, so the two cars sit in the lower third and the wheel in the upper right.
       this._pos.x += (p.x + pair - this._pos.x) * c;
       this._look.x += (p.x + pair - this._look.x) * c;
-      this._pos.y += c * 7;
-      this._pos.z += c * 30;
+      // (upright: further back and turned a little towards the pier, so the wheel stays in the frame)
+      this._pos.y += c * (7 + 4 * n);
+      this._pos.z += c * (30 + 25 * n);
+      this._look.x += c * 22 * n;
       this._look.y = THREE.MathUtils.lerp(this._look.y, 4.5, c);
       this._look.z = THREE.MathUtils.lerp(this._look.z, -70, c);
       fov = THREE.MathUtils.lerp(fov, 50, c);
@@ -131,7 +146,7 @@ export class CameraRig {
     this._look.y += elev.rel(this._look.z, this._look.x);
     cam.position.copy(this._pos);
     cam.lookAt(this._look);
-    cam.fov = fov;
+    cam.fov = n > 0 ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * mix([1, PORTRAIT_LENS], n))) : fov;
     cam.updateProjectionMatrix();
   }
 }

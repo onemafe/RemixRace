@@ -256,7 +256,7 @@ function frame(now) {
   }
   if (running) {
     updatePenalty(conductor.paused ? 0 : dt, hits);
-    cinema.update(fxState.beat);
+    cinema.update(fxState.beat, fxState.pulse, input.steer);
   }
   debug?.update(t, fxState, { speed, lane: player.lane });
 
@@ -265,12 +265,32 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
+// Fit the canvas to the window. Phones: turning the phone or the browser bars sliding in and out
+// change the size, and iOS reports the old size for a moment after a rotation, so the size is checked
+// again for a few frames after any such event (the camera rig reframes from camera.aspect itself).
+let fitW = 0;
+let fitH = 0;
+function fit() {
+  const w = innerWidth;
+  const h = innerHeight;
+  if (w === fitW && h === fitH) return;
+  fitW = w;
+  fitH = h;
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-  composer.setSize(innerWidth, innerHeight);
-});
+  renderer.setSize(w, h);
+  composer.setSize(w, h);
+}
+function refit() {
+  fit();
+  let n = 0;
+  const again = () => (fit(), ++n < 30 && requestAnimationFrame(again));
+  requestAnimationFrame(again);
+}
+fit();
+addEventListener('resize', refit);
+addEventListener('orientationchange', refit);
+visualViewport?.addEventListener('resize', refit);
 
 // ---------- start ----------
 const startEl = document.getElementById('start');
@@ -394,6 +414,22 @@ Promise.all([conductor.load((p) => ((prog.audio = p), showProgress())), modelsLo
     startBtn.textContent = 'Ошибка загрузки трека';
     console.error(err);
   });
+
+// Screen locked / app switched / tab hidden: pause the ride (music and song clock) and wait for a tap
+// on "Продолжить" (iOS only resumes audio from a gesture). Some phones keep web audio playing in the
+// background, and the song clock drives everything, so the ride would carry on unseen.
+const pauseEl = document.getElementById('pause');
+function pauseForBackground() {
+  if (!running || conductor.ended) return;
+  conductor.pause();
+  pauseEl.classList.remove('gone');
+}
+document.addEventListener('visibilitychange', () => document.hidden && pauseForBackground());
+addEventListener('pagehide', pauseForBackground);
+document.getElementById('resumeBtn').addEventListener('click', () => {
+  conductor.resume();
+  pauseEl.classList.add('gone');
+});
 
 // iOS also counts the first touch of the page as a chance to unlock audio
 addEventListener('pointerdown', () => (running ? conductor.resumeIfInterrupted() : conductor.unlock()), { capture: true });

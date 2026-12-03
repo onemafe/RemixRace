@@ -186,6 +186,19 @@ export class Conductor {
     return this.start(t);
   }
 
+  // The page went to the background (screen locked, another app): stop the music, and with it the song
+  // clock, so the ride doesn't run on unseen. The silent unlock element stops too (no media session).
+  async pause() {
+    this._unlockEl?.pause();
+    if (this.ctx && this.ctx.state === 'running') await this.ctx.suspend();
+  }
+
+  // back from pause(): call inside a tap (iOS only resumes audio from a gesture)
+  resume() {
+    this._unlockEl?.play().catch(() => {});
+    if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+  }
+
   async togglePause() {
     if (!this.ctx) return;
     if (this.ctx.state === 'running') await this.ctx.suspend();

@@ -59,6 +59,8 @@ html, body {
   cursor: pointer;
 }
 .edit button.on { color: #fff; background: rgba(255, 79, 163, 0.85); cursor: default; }
+#resumeBtn { margin-top: 24px; padding: 14px 34px; font-size: 17px; font-weight: 600; color: #fff; background: #ff4fa3; border: 0; border-radius: 999px; box-shadow: 0 0 28px rgba(255, 79, 163, 0.6); cursor: pointer; }
+body.warm #resumeBtn { background: #f0923a; box-shadow: 0 0 28px rgba(240, 146, 58, 0.55); }
 #startBtn:disabled { background: #444; box-shadow: none; cursor: default; }
 
 #cinema { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
@@ -73,11 +75,27 @@ html, body {
 #cinema .lb.top { top: 0; }
 #cinema .lb.bot { bottom: 0; }
 #cinema .title {
-  left: max(16px, 6vw);
+  left: max(16px, 6vw, calc(env(safe-area-inset-left) + 12px));
   bottom: calc(11vh + 4vh);
   opacity: 0;
   text-shadow: 0 0 18px rgba(255, 79, 163, 0.55);
 }
+/* phones: the two screen halves light up as control is handed over (fx/Cinema.js) */
+#cinema .steer-hint { top: 0; bottom: 0; width: 50%; opacity: 0; display: none; }
+@media (pointer: coarse) { #cinema .steer-hint { display: block; } }
+#cinema .steer-hint.l { left: 0; background: linear-gradient(to right, rgba(255, 79, 163, 0.55), rgba(255, 79, 163, 0) 55%); }
+#cinema .steer-hint.r { right: 0; background: linear-gradient(to left, rgba(255, 79, 163, 0.55), rgba(255, 79, 163, 0) 55%); }
+body.warm #cinema .steer-hint.l { background: linear-gradient(to right, rgba(240, 146, 58, 0.55), rgba(240, 146, 58, 0) 55%); }
+body.warm #cinema .steer-hint.r { background: linear-gradient(to left, rgba(240, 146, 58, 0.55), rgba(240, 146, 58, 0) 55%); }
+#cinema .steer-hint b, #cinema .steer-hint i {
+  position: absolute; top: 62%; font-style: normal; color: #fff; text-shadow: 0 0 14px rgba(255, 255, 255, 0.7);
+}
+#cinema .steer-hint b { font-size: 72px; font-weight: 300; line-height: 1; transform: translateY(-50%); }
+#cinema .steer-hint i { margin-top: 44px; font-size: 12px; letter-spacing: 0.25em; text-transform: uppercase; opacity: 0.8; }
+#cinema .steer-hint.l b, #cinema .steer-hint.l i { left: max(18px, calc(env(safe-area-inset-left) + 10px)); }
+#cinema .steer-hint.r b, #cinema .steer-hint.r i { right: max(18px, calc(env(safe-area-inset-right) + 10px)); }
+/* phones: the intro bars are deeper (fx/Cinema.js), the title sits above them */
+@media (pointer: coarse) { #cinema .title { bottom: calc(18vh + 3vh); } }
 /* end credits: top centre, over the sky between the Ferris wheel (left) and the town (right) */
 #cinema .title.end { bottom: auto; top: calc(11vh + 3vh); left: 50%; transform: translateX(-50%); text-align: center; }
 #cinema .t-artist { font-size: clamp(12px, 1.6vw, 18px); letter-spacing: 0.32em; text-transform: uppercase; opacity: 0.8; }
@@ -103,7 +121,7 @@ html, body {
   position: fixed;
   top: max(12px, 2.2vw);
   right: max(12px, 2.2vw);
-  width: clamp(240px, 38vw, 620px);
+  width: clamp(320px, 50vw, 1000px);
   aspect-ratio: 16 / 9;
   z-index: 3;
   pointer-events: none;
@@ -119,7 +137,7 @@ html, body {
 #news .news-live {
   position: absolute; top: 8px; left: 8px;
   background: #d8182c; padding: 2px 7px; border-radius: 2px;
-  font-size: clamp(9px, 1vw, 12px); font-weight: 800; letter-spacing: 0.08em;
+  font-size: clamp(10px, 1.05vw, 17px); font-weight: 800; letter-spacing: 0.08em;
 }
 #news .news-live .clock { margin-left: 0.5em; font-variant-numeric: tabular-nums; opacity: 0.9; }
 #news .news-live .dot {
@@ -128,18 +146,28 @@ html, body {
 }
 @keyframes news-blink { 50% { opacity: 0; } }
 #news .news-bug {
-  position: absolute; top: 8px; right: 8px; font-size: clamp(9px, 1vw, 12px); font-weight: 800;
+  position: absolute; top: 8px; right: 8px; font-size: clamp(10px, 1.05vw, 17px); font-weight: 800;
   letter-spacing: 0.06em; opacity: 0.85; text-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
 }
 #news .news-bug b { color: #ff4fa3; margin-left: 2px; }
 #news .news-ticker {
   position: absolute; left: 0; right: 0; bottom: 0; height: 1.7em; overflow: hidden;
   background: rgba(10, 12, 30, 0.85); border-top: 2px solid #ff4fa3;
-  font-size: clamp(9px, 1vw, 12px); font-weight: 700; line-height: 1.7em; white-space: nowrap;
+  font-size: clamp(10px, 1.05vw, 17px); font-weight: 700; line-height: 1.7em; white-space: nowrap;
 }
 #news .news-run { display: inline-block; padding-left: 100%; animation: news-run 28s linear infinite; }
-/* phones: the sky stays clear except while we're on air */
-@media (pointer: coarse) { #news { width: clamp(200px, 34vw, 380px); } }
+/* phones held sideways: a corner window, smaller (the road needs the rest) */
+@media (pointer: coarse) {
+  #news { top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); width: clamp(200px, 40vw, 420px); }
+}
+/* upright phone: a screen across the top, under the notch, with small margins all round */
+@media (pointer: coarse) and (orientation: portrait) {
+  /* (the WebGL picture fills the element's box, so no borders here: the outline is outside the box) */
+  #news { top: calc(env(safe-area-inset-top) + 8px); left: 8px; right: 8px; width: auto; }
+  #news .news-live, #news .news-bug, #news .news-ticker { font-size: 11px; }
+}
+/* the theme pill would sit on the picture: it steps aside while we're on air */
+body:has(#news.on) #themePill { opacity: 0; pointer-events: none; }
 @keyframes news-run { to { transform: translateX(-100%); } }
 
 /* warm light theme (theme.js): the start screen, the title and the beat flash follow the sodium palette */

@@ -1,30 +1,69 @@
-// Our own toon material: a lean fragment shader that replaces three's physical one (MeshStandard /
-// MeshPhysical, incl. the GLB models) instead of patching it. It draws the same look as the PBR shader
-// + render/stylize.js, but without the physical machinery under it:
+// The toon material: every lit material (MeshStandard / MeshPhysical, GLB models included) is drawn
+// by this fragment shader instead of three's physical one. Injected by patchBend (render/bend.js), so
+// nothing else has to opt in. What it draws:
 //
-//   - no multiscatter / DFG lookup table: highlights are GGX on matte things (as before), a crisp disc
-//     on glossy ones
-//   - no environment map: the sky's light on matte things and the sky in reflections are computed from
-//     the sky colours themselves (the same gradient the env map was rendered from), so there is no
-//     PMREM cube to sample, and no PMREM rebuild when the sky changes (~25 ms of GPU each time)
-//   - no clearcoat / sheen / transmission layers (the car paint's thin clearcoat goes through the
-//     glossy path like everything else)
-//   - one pass over the lights written for this game: the key light (moon / sun) with its shadow,
-//     cloud shadow and full tones; point / spot lights nearly smooth, skipped when off; hemisphere +
-//     ambient; then the analytic street lamps, contact shadow, light bands and rim as in stylize.js
+//   toon     : direct light falls off in 2-3 soft tones instead of a smooth Lambert gradient ("wrapped",
+//              so the terminator is soft and a bit wider). Only the key light (moon / sun, the one
+//              directional light, render/Shadows.js) draws the tone shapes; near lights (headlights,
+//              tunnel and lot lights) shade almost smoothly, and are skipped while they are off
+//   shadows  : the key light's shadow map with a clean toon edge; it also blocks the lamp light, so
+//              cars and props drop coloured shadows inside the pools (the ambient tint shows through)
+//   clouds   : the key light is dimmed under the cloud deck (soft moving shadows at dawn)
+//   ambient  : ambient + hemisphere light + the sky's own light, weaker and tinted, so the lit and the
+//              shadowed sides of a thing really differ. The sky's light (and the sky in reflections) is
+//              computed from the sky colours (the gradient of the sky dome, world/World.js, and the sun's
+//              glow at dawn): no environment map to sample or rebuild
+//   lamps    : the street lamps light everything around them. They stand on a fixed grid (every 32 m,
+//              left and right rows 16 m apart), so the shader finds the 2 nearest lamps of each row
+//              from the fragment's road distance and lights it analytically: warm pools in soft bands,
+//              a cone pointing down, a highlight on glossy things. No real lights: cheap on phones and
+//              no shader recompiles when lamps come and go. On/off per lamp comes from a small uniform
+//              array (lamps that don't exist, the lots, the dawn switch-off)
+//   gloss    : matte things keep a physical highlight (GGX: the asphalt's broad sheen towards the moon);
+//              paint, glass, chrome get a crisp highlight and a painted sky band in their reflection
+//   palette  : too-dark base colours are lifted to a floor (night reads as colour, not as black);
+//              vertex colours = piece colour (rgb) + baked AO (alpha), AO kept only as much as wanted
+//   contact  : vertical faces darken towards the road level (one fake contact shadow for everything)
+//   bands    : light in pieces: the total diffuse light of a point (moon, lamps, ambient together) is
+//              snapped to flat levels a fixed number of stops apart, like cel painting. Only the light
+//              is banded, never the colours or the glow; band edges stay one pixel soft (no stairs)
+//   rim      : a soft rim on silhouettes in the theme colour (not on floors or roofs)
 //
-// The material classes and their parameters stay (colour, roughness, metalness, maps, vertex colours,
-// emissive, flat shading, alpha test), and so do the shader's hook points (#include <common>,
-// <map_fragment>, <color_fragment>, <roughnessmap_fragment>, <emissivemap_fragment>, <fog_fragment>,
-// ...), so the materials that add their own code (the road, mountains, windows, ground bands) work
-// unchanged. Applied by patchBend (render/bend.js) before its own edits; ?mat=pbr in the URL keeps the
-// old PBR + stylize path for comparison (debug/Perf.js).
+// No multiscatter, DFG table, clearcoat, sheen or transmission. The material classes and their
+// parameters stay (colour, roughness, metalness, maps, vertex colours, emissive, flat shading, alpha
+// test), and so do the shader's hook points (#include <common>, <map_fragment>, <color_fragment>,
+// <roughnessmap_fragment>, <emissivemap_fragment>, <fog_fragment>, ...), so the materials that add their
+// own code (the road, mountains, windows, ground bands) work unchanged. Defines: ST_NO_LIFT (no palette
+// lift), ST_NO_PAINT (no painted sky). The uniforms are shared by every material; render/look.js fills
+// lookUniforms from the knobs every frame.
 import * as THREE from 'three';
 import { CLOUD_GLSL, cloudUniforms } from './cloudField.js';
-import { LAMP_N, lookUniforms, SOFT_STEPS_GLSL } from './stylize.js';
-import { perfOpts } from '../debug/Perf.js';
 
-export const TOON = perfOpts.toon;
+export const LAMP_N = 24; // lamps per row covered by the uniform array (24 x 32 m = 768 m)
+
+// (defaults are placeholders: render/look.js applyLook() sets them all before the first frame)
+export const lookUniforms = {
+  uStToon: { value: new THREE.Vector4(0.85, 0.3, 0.12, 0.15) }, // amount, wrap, band softness, banding of near lights (x amount)
+  uStShade: { value: new THREE.Vector4(0.45, 0.7, 0.8, 0) }, // contact shadow strength, its height (m), shadow edge crispness (0 soft filter .. 1 toon edge)
+  uStAmb: { value: new THREE.Vector4(0.5, 0.5, 0.6, 0.6) }, // ambient multiplier (rgb, tinted), env reflections
+  uStRim: { value: new THREE.Color(0, 0, 0) }, // rim colour x strength
+  uStLampCol: { value: new THREE.Color(1, 0.8, 0.6) },
+  uStLampP: { value: new THREE.Vector4(0, 0, 1, 1) }, // first lamp index, car road distance D, row 0 / row 1 intensity
+  uStLampShape: { value: new THREE.Vector4(9.6, 7.8, 18, 3) }, // x across, height, range (m), diffuse gain
+  uStLampLook: { value: new THREE.Vector4(0.35, 0.6, 0.85, 0.4) }, // band step, spec gain, shadow strength, cone (0 wide .. 0.6 narrow)
+  uStLampOn: { value: Array.from({ length: LAMP_N }, () => new THREE.Vector2()) }, // per lamp: row 0, row 1
+  uStAlbedo: { value: new THREE.Vector4(0.03, 1.15, 1, 0) }, // floor (linear luminance), saturation, amount, baked AO kept
+  uStPaint: { value: new THREE.Vector4(0.8, 3, 0.7, 1.5) }, // glossy: toon highlight amount, its gain, sky-band reflection amount, horizon line brightness
+  uStBands: { value: new THREE.Vector4(1, 0.6, 0.04, 0) }, // light bands: amount, step (stops), edge softness (in bands)
+};
+
+// soft round(x * n) / n: plateaus with soft steps between them (also used by the painted clouds)
+export const SOFT_STEPS_GLSL = /* glsl */ `
+float softSteps( float x, float n, float soft ) {
+  float y = x * n;
+  return ( floor( y ) + smoothstep( 0.5 - soft, 0.5 + soft, fract( y ) ) ) / n;
+}
+`;
 
 // the sun's glow in the sky (world/Atmosphere.js sets them): its direction (world) and colour x amount
 export const toonUniforms = {
@@ -32,7 +71,7 @@ export const toonUniforms = {
   uSkySunCol: { value: new THREE.Color(0, 0, 0) },
 };
 
-// scene.environmentIntensity of the PBR path: the env's share of the ambient light and reflections
+// the sky's share of the ambient light and reflections (what the environment map had: its intensity)
 const ENV = '0.6';
 
 const PARS = /* glsl */ `
@@ -73,9 +112,9 @@ void toonLight( const in IncidentLight L, const in vec3 N, const in vec3 V, cons
   if ( crisp > 0.0 ) phys = mix( phys, smoothstep( 0.42, 0.58, pow( nh, shin ) ) * uStPaint.y * specC, crisp );
   dSpec += ndl * phys * L.color;
 }
-// the sky as the environment map saw it (world/World.js sky dome: mid below, top above, the horizon
+// the sky's light (world/World.js sky dome: mid below, top above, the horizon
 // glow between, the sun's glow at dawn), as a matte surface facing n sees it: the cosine-weighted
-// average over its half of the sky (what the env map's roughest level held), fitted numerically
+// average over its half of the sky, fitted numerically to what a filtered environment map held
 vec3 skySoft( vec3 n ) {
   float t = saturate( 0.311 + n.y * ( 0.45 + 0.136 * n.y ) ); // share of the top colour
   float hw = 0.045 * ( 1.0 - n.y * n.y );                    // share of the horizon glow
@@ -208,7 +247,7 @@ vec3 outgoingLight;
   #endif
 
   // street lamps: on a fixed grid (every 32 m, rows 16 m apart), the 2 nearest of each row lit
-  // analytically from this point's road distance (see render/stylize.js)
+  // analytically from this point's road distance (see the header)
   {
     float lampI = 0.0;
     float lampS = 0.0;
@@ -357,6 +396,7 @@ void main() {
 `;
 
 // Swap a MeshStandard / MeshPhysical shader's fragment stage for the toon one (no-op for others).
+// (patchBend calls it first, then adds the world bend and the sky fog.)
 export function toonShader(shader) {
   if (!shader.fragmentShader.includes('#include <lights_physical_pars_fragment>')) return;
   Object.assign(shader.uniforms, lookUniforms, cloudUniforms, toonUniforms);

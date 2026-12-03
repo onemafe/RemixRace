@@ -56,7 +56,7 @@ onTheme(() => {
 
 // Light and shade painted on the ground (glow pools under cars and lamps, the soft contact shadows):
 // their texture falls off in flat steps with a crisp (one-pixel soft) edge instead of a smooth blur, the
-// same cel look as the light on everything else (render/stylize.js bands). Light in the air (halos,
+// same cel look as the light on everything else (render/toon.js bands). Light in the air (halos,
 // beams, smoke) stays soft. Levels: render/look.js groundBands (0 = smooth).
 export const groundBandUniforms = { uGroundBands: { value: new THREE.Vector2(3, 0.04) } }; // levels, edge softness
 const GROUND_BANDS = /* glsl */ `
@@ -225,7 +225,7 @@ export function loadModel(url, target) {
           }
           // chrome trim keeps its Blender PBR (exhausts, handles, bumper strip): glossy class as it is
           if (m.isMeshStandardMaterial && m.name.startsWith('Trim_Chrome')) return bendMaterial(m);
-          // car paint and glass are the glossy class (render/stylize.js): lacquer that reflects the sky and
+          // car paint and glass are the glossy class (render/toon.js): lacquer that reflects the sky and
           // picks up a crisp highlight under every lamp, so the car shines at least as much as the wet road
           if (m.isMeshStandardMaterial) {
             const glass = m.name.startsWith('Glass');

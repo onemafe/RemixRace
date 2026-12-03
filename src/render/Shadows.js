@@ -1,5 +1,5 @@
 // The key light: the ONLY directional light in the scene (moon at night, sun at dawn), and the only light
-// that draws the 3-tone shapes and casts real shadows (render/stylize.js). Its shadow camera follows the
+// that draws the 3-tone shapes and casts real shadows (render/toon.js). Its shadow camera follows the
 // car, covering only ~70 m ahead, so the map stays sharp: the car, traffic and roadside props drop
 // shadows onto the road. Casters and receivers are both evaluated in the unbent world space, so the
 // world-bend shader doesn't misplace the shadows. Colour and intensity come from main.js (look.moon at
@@ -33,10 +33,10 @@ export class Shadows {
     cam.far = 120;
     this.light.shadow.bias = BIAS;
     this.light.shadow.normalBias = NORMAL_BIAS;
-    this.light.shadow.radius = 1.5; // small filter: the toon edge (render/stylize.js) does the rest
+    this.light.shadow.radius = 1.5; // small filter: the toon edge (render/toon.js) does the rest
     scene.add(this.light, this.light.target);
     // from the moon's side, ahead and to the left: shadows fall back towards the camera and to the right,
-    // long enough to read (they also block the street-lamp light, see render/stylize.js)
+    // long enough to read (they also block the street-lamp light, see render/toon.js)
     this.dir = new THREE.Vector3(-0.35, 0.8, -0.6).normalize();
 
     // Redraw the shadow map only when something in it moved. While we drive the whole world scrolls

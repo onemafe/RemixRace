@@ -3,7 +3,6 @@
 // slides toward +Z; an object located at road distance s is drawn at z = D - s.
 import * as THREE from 'three';
 import { bendUniforms, elev } from '../render/bend.js';
-import { TOON } from '../render/toon.js';
 import { PALETTE } from './palette.js';
 import { themed, ch } from '../theme.js';
 import {
@@ -34,7 +33,7 @@ import { makeEndLot } from './EndLot.js';
 import { Mountains } from './Mountains.js';
 import { LightSweep } from './LightSweep.js';
 import { LightPool } from './LightPool.js';
-import { lookUniforms, LAMP_N } from '../render/stylize.js';
+import { lookUniforms, LAMP_N } from '../render/toon.js';
 import { makeHalo, makeCone, glowUniforms } from './LampGlow.js';
 import { BridgeHarp } from './BridgeHarp.js';
 import { BridgeLife } from './BridgeLife.js';
@@ -109,7 +108,7 @@ export class World {
       });
     }
     for (const b of this.billboards.boards) b.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    // street lamps light the world analytically (render/stylize.js: no real lights); tunnel lights
+    // street lamps light the world analytically (render/toon.js: no real lights); tunnel lights
     // are point lights sweeping past the car (virtual: they take the pool's real lights in a tunnel)
     this.dawnOff = this.dawnOff.bind(this);
     this.lightPool = new LightPool(scene); // the only point lights in the game (world/LightPool.js)
@@ -182,20 +181,6 @@ export class World {
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), skyMat);
     this.sky.renderOrder = -2;
     this.scene.add(this.sky);
-
-    // Environment map from the sky so the car body picks up the pink horizon (only for ?mat=pbr: the
-    // toon material, render/toon.js, computes the sky's light and reflections from the sky colours)
-    const envScene = new THREE.Scene();
-    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMat));
-    this.envScene = envScene;
-    if (!TOON) {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      this.scene.environment = pmrem.fromScene(envScene, 0.02).texture;
-      // the one environment level for every lit material (material.envMapIntensity is ignored when the
-      // map comes from scene.environment); render/look.js `env` dims it further on matte things
-      this.scene.environmentIntensity = 0.6;
-      pmrem.dispose();
-    }
 
     // stars
     const n = 900;
@@ -637,7 +622,7 @@ export class World {
     }
   }
 
-  // street lamp light (render/stylize.js): which of the next LAMP_N lamps of each row exist and are on,
+  // street lamp light (render/toon.js): which of the next LAMP_N lamps of each row exist and are on,
   // the row brightness (the heads flash on the off-beat hats, left and right in turn) and the colour
   _updateLampLight(D, c) {
     const u = lookUniforms;

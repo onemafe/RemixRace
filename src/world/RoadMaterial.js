@@ -4,7 +4,7 @@
 //
 // Wet mirror (the references' signature): every light source draws a long reflection streak down the
 // wet road towards the camera, narrow across, stretched along, its edges wobbling with the ripples:
-//   - street lamp heads (the same fixed grid as the lamp light in render/stylize.js)
+//   - street lamp heads (the same fixed grid as the lamp light in render/toon.js)
 //   - the lights in the parapet face (every 3 m along both edges)
 //   - tail lights (ours + the nearest traffic, uTailP / uTailC, set every frame by main.js)
 // The road is not evenly wet: a noise map of wet patches (stretched along the road, like the water
@@ -15,7 +15,7 @@
 // reflection pass, no extra render target. The knobs are in render/look.js (wet*).
 import * as THREE from 'three';
 import { patchBend } from '../render/bend.js';
-import { LAMP_N } from '../render/stylize.js';
+import { LAMP_N } from '../render/toon.js';
 import { PALETTE } from './palette.js';
 import { onTheme, themed } from '../theme.js';
 
@@ -32,7 +32,7 @@ export const wetUniforms = {
 
 export function makeRoadMaterial() {
   const mat = new THREE.MeshStandardMaterial({ color: PALETTE.asphalt, roughness: 0.78, metalness: 0.0 });
-  // no palette lift (render/stylize.js): the wet asphalt darkens itself; no painted sky either (the
+  // no palette lift (render/toon.js): the wet asphalt darkens itself; no painted sky either (the
   // puddles have their own lamp reflections)
   mat.defines = { ST_NO_LIFT: '', ST_NO_PAINT: '' };
   const uniforms = {

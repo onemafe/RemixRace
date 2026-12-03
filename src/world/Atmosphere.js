@@ -1,13 +1,13 @@
 // Time of day over the song: night -> blue hour -> dawn -> sunrise. Drives the sky gradient, the
 // fog (always equal to the sky at the horizon), hemisphere + key light, stars, the moon setting, the
-// sun rising over the sea, the environment map, and the per-location neon colours.
+// sun rising over the sea (and its glow for the toon material's sky light), and the per-location neon colours.
 import * as THREE from 'three';
 import { fogUniforms } from '../render/fog.js';
 import { skyFogUniforms } from '../render/bend.js';
 import { neon, setGlow } from './Factories.js';
 import { theme, ch } from '../theme.js';
 import { look } from '../render/look.js';
-import { TOON, toonUniforms } from '../render/toon.js';
+import { toonUniforms } from '../render/toon.js';
 
 const C = (hex) => new THREE.Color(hex);
 
@@ -86,7 +86,6 @@ export class Atmosphere {
   constructor(world, renderer) {
     this.w = world;
     this.renderer = renderer;
-    this.pmrem = new THREE.PMREMGenerator(renderer);
     this._frame = 0;
     this._edge = biomeColors('boulevard')[0].clone();
     this._lamp = biomeColors('boulevard')[1].clone();
@@ -225,38 +224,6 @@ export class Atmosphere {
     setGlow(neon.lampHead, 1);
     w.haloMat.userData.tint = this._edge;
     this._lastD = D;
-
-    // environment map follows the sky, rebuilt only once the sky has visibly changed. The scene is tiny
-    // but the PMREM filtering isn't (a fixed 256 px cube, ~25 ms of GPU): rebuilt every second, as it
-    // was, it dropped a frame every second on a phone. The sky drifts slowly between its keys, so this
-    // is every ~10-30 s (more often through the dawn and a theme crossfade).
-    if (!TOON && this._envChanged(u)) { // (the toon material has no environment map)
-      const flash = u.flash.value; // never bake a lightning flash into it
-      u.flash.value = 0;
-      const rt = this.pmrem.fromScene(w.envScene, 0.02);
-      u.flash.value = flash;
-      if (this._envRT) this._envRT.dispose();
-      this._envRT = rt;
-      w.scene.environment = rt.texture;
-    }
-  }
-
-  // has the sky (as the environment map sees it) changed enough since the last rebuild?
-  _envChanged(u) {
-    const sig = (this._envSig ||= []);
-    const now = this._envNow || (this._envNow = []);
-    now.length = 0;
-    // colours as sqrt (roughly perceptual: the night's tiny linear values count as much as the dawn's)
-    for (const c of [u.top.value, u.mid.value, u.horizon.value]) now.push(Math.sqrt(c.r), Math.sqrt(c.g), Math.sqrt(c.b));
-    // (not the horizon glow: it breathes with the bass, which the reflections don't need to follow)
-    now.push(u.sunAmt.value, u.sunDir.value.x, u.sunDir.value.y, u.sunDir.value.z);
-    let d = sig.length ? 0 : 1;
-    for (let i = 0; i < now.length && !d; i++) if (Math.abs(now[i] - sig[i]) > 0.025) d = 1;
-    if (d) {
-      sig.length = 0;
-      sig.push(...now);
-    }
-    return d === 1;
   }
 }
 

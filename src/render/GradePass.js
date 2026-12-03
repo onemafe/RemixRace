@@ -14,7 +14,7 @@
 //   4. film    : slightly softer saturation, lifted tinted blacks, a soft tinted vignette
 //   5. penalty : uSat / uDim from the game (hit a car: the world drains of colour and dims)
 //   6. output  : the renderer's tone mapping and output colour space (as OutputPass does it)
-// (The tones themselves come from the lighting, render/stylize.js: no tone terraces or grain here.)
+// (The tones themselves come from the lighting, render/toon.js: no tone terraces or grain here.)
 //
 // uFilm (0..1) scales the whole look; with uFilm = 0 the pass only does the penalty (key G compares).
 // The knobs live in render/look.js; the theme colours follow theme.k live (onTheme), so a theme switch

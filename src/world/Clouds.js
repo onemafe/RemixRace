@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { rainLevel } from '../fx/Rain.js';
 import { CLOUD_H, CLOUD_GLSL, cloudUniforms } from '../render/cloudField.js';
 import { ch } from '../theme.js';
-import { SOFT_STEPS_GLSL } from '../render/stylize.js';
+import { SOFT_STEPS_GLSL } from '../render/toon.js';
 
 // cover by beat: scattered at night, overcast for the rain break, clearing for the fireworks and dawn
 const COVER = [

@@ -5,8 +5,7 @@
 // has in that very direction (same gradient as the sky dome), so a tower top dissolves into blue sky
 // and its base into the pink horizon — no hard silhouettes popping out of the haze.
 import * as THREE from 'three';
-import { patchStylize } from './stylize.js';
-import { TOON, toonShader } from './toon.js';
+import { toonShader } from './toon.js';
 
 export const bendUniforms = {
   uBend: { value: new THREE.Vector2(0, 0) }, // x = left/right curve, y = up/down (hills)
@@ -105,7 +104,7 @@ const FOG_FRAG = /* glsl */ `
 #endif
 `;
 
-// vCloudW = unbent world position (sky fog, the lighting in render/stylize.js, cloud shadows)
+// vCloudW = unbent world position (sky fog, the lighting in render/toon.js, cloud shadows)
 const VERT_PARS = /* glsl */ `
 uniform vec2 uBend;
 uniform float uBendFrom;
@@ -136,7 +135,7 @@ vFogDir = transpose( mat3( viewMatrix ) ) * mvPosition.xyz;
 
 // Patch a compiled-shader object (use inside any onBeforeCompile).
 export function patchBend(shader) {
-  if (TOON) toonShader(shader); // lit materials: our own toon fragment shader instead of the physical one (render/toon.js)
+  toonShader(shader); // lit materials: the toon fragment shader instead of three's physical one (render/toon.js)
   Object.assign(shader.uniforms, bendUniforms, skyFogUniforms);
   shader.vertexShader =
     VERT_PARS +
@@ -144,7 +143,6 @@ export function patchBend(shader) {
       .replace('#include <project_vertex>', PATCH)
       .replace('#include <fog_vertex>', FOG_VERTEX);
   shader.fragmentShader = FRAG_PARS + shader.fragmentShader.replace('#include <fog_fragment>', FOG_FRAG);
-  patchStylize(shader); // (?mat=pbr) lit materials: toon light, cloud shadows, street lamps, rim (render/stylize.js)
 }
 
 export function bendMaterial(material) {

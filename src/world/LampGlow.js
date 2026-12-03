@@ -7,10 +7,10 @@
 //   cone : the visible light cone under each lamp, only in the rain (the reference's sodium lamps in
 //          drizzle). Brighter through the middle and near the lamp, gone at the ground; fades near the
 //          camera so it never fills the screen.
-// Both are additive, unlit, no depth write, and use the warm lamp-light colour (render/stylize.js).
+// Both are additive, unlit, no depth write, and use the warm lamp-light colour (render/toon.js).
 import * as THREE from 'three';
 import { BEND_GLSL, bendUniforms } from '../render/bend.js';
-import { lookUniforms } from '../render/stylize.js';
+import { lookUniforms } from '../render/toon.js';
 
 export const glowUniforms = {
   uAnchor: { value: new THREE.Vector3(-2.0, 7.8, 0) }, // lamp head centre in the lamp's local space

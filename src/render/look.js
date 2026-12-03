@@ -1,6 +1,6 @@
 // Every knob of the stylised look in one place, in plain numbers. The tuning panel (debug/LookPanel.js,
 // key L) edits this object; applyLook() pushes it into the shaders once per frame:
-//   lookUniforms   lit materials (render/stylize.js): tones, ambient, lamps, shadows, palette, gloss, rim
+//   lookUniforms   lit materials (render/toon.js): tones, ambient, lamps, shadows, palette, gloss, rim
 //   skyFogUniforms painted depth of the far haze (render/bend.js)
 //   glowUniforms   lamp halos and rain cones (world/LampGlow.js)
 //   skyLook        painted clouds (world/Clouds.js)
@@ -8,7 +8,7 @@
 //   bloom / grade  post passes (main.js, render/GradePass.js)
 // Change the defaults here; tuned values saved by the panel override them in that browser only.
 import * as THREE from 'three';
-import { lookUniforms } from './stylize.js';
+import { lookUniforms } from './toon.js';
 import { skyFogUniforms } from './bend.js';
 import { glowUniforms } from '../world/LampGlow.js';
 import { skyLook } from '../world/Clouds.js';
@@ -20,10 +20,10 @@ export const look = {
   // ---- light
   moon: 1.2, // the key light at night (moon; casts the shadows)
   moonColor: new THREE.Color(0.55, 0.6, 1.0), // lavender
-  ambient: 0.5, // night ambient (sky + environment), 1 = physical
+  ambient: 0.5, // night ambient (ambient + sky light), 1 = physical
   ambientDay: 1.0, // the same at dawn
   ambientTint: new THREE.Color(0.92, 0.95, 1.15), // shadows lean blue / violet (night only)
-  env: 0.6, // environment reflections on matte things (glossy ones keep theirs)
+  env: 0.6, // sky reflections on matte things (glossy ones keep theirs)
   toon: 0.75, // 0 smooth .. 1 hard tone bands (3 tones)
   toonWrap: 0.3, // how far the light wraps round (soft, a bit wider terminator)
   // hardness of the light transitions on objects: 0 soft gradients .. 1 clean cel edges (drives the
@@ -48,7 +48,7 @@ export const look = {
   // AO baked into the models' vertex colours (alpha): on big low-poly triangles it smears into dark
   // wedges; in this look form comes from the tones, shadows and outlines
   bakedAO: 0,
-  // ---- street lamps (analytic light, render/stylize.js)
+  // ---- street lamps (analytic light, render/toon.js)
   lampGain: 3,
   lampRange: 18,
   lampCone: 0.4, // 0 = wide wash, 0.6 = narrow pools

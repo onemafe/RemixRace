@@ -30,7 +30,7 @@ import { BeatFX } from './fx/BeatFX.js';
 import { Debug } from './debug/Debug.js';
 import { LookPanel } from './debug/LookPanel.js';
 import { theme, toggleTheme, updateTheme } from './theme.js';
-import { lookUniforms } from './render/stylize.js';
+import { lookUniforms } from './render/toon.js';
 import { look, applyLook } from './render/look.js';
 import { wetUniforms, TAIL_N } from './world/RoadMaterial.js';
 import { loading, screens } from './boot.js';

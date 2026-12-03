@@ -7,6 +7,15 @@
 import * as THREE from 'three';
 import { look } from './look.js';
 
+// Self-shadowing guard, tuned for the moon (~49° up). A flat receiver (road, lots) seen by the light at
+// elevation e changes depth by texel x cot(e) across one shadow-map texel: at dawn the sun is ~13° up
+// (cot ~4.4 instead of ~0.87), so the fixed bias let the road shadow itself in stripes across the
+// frame (crisp ones: the toon shadow edge), worst on phones (1024 map, twice the texel). The bias is
+// scaled by cot(e) relative to the moon's, so every device keeps the margin it has at night.
+const BIAS = -0.0006;
+const NORMAL_BIAS = 0.05;
+const cot = (y) => Math.sqrt(Math.max(0, 1 - y * y)) / Math.max(y, 0.05);
+
 export class Shadows {
   constructor(renderer, scene, quality = 'high') {
     renderer.shadowMap.enabled = true;
@@ -22,8 +31,8 @@ export class Shadows {
     cam.bottom = -42;
     cam.near = 1;
     cam.far = 120;
-    this.light.shadow.bias = -0.0006;
-    this.light.shadow.normalBias = 0.05;
+    this.light.shadow.bias = BIAS;
+    this.light.shadow.normalBias = NORMAL_BIAS;
     this.light.shadow.radius = 1.5; // small filter: the toon edge (render/stylize.js) does the rest
     scene.add(this.light, this.light.target);
     // from the moon's side, ahead and to the left: shadows fall back towards the camera and to the right,
@@ -135,6 +144,10 @@ export class Shadows {
       this.light.target.position.set(tx, 0, tz);
       this.light.position.set(tx + d.x * 60, d.y * 60, tz + d.z * 60);
     }
+    // bias for this light elevation (d is normalised: d.y = sin(e)); 1 at night, ~5 at sunrise
+    const s = THREE.MathUtils.clamp(cot(d.y) / cot(this.dir.y), 1, 6);
+    this.light.shadow.bias = BIAS * s;
+    this.light.shadow.normalBias = NORMAL_BIAS * s;
     if (color) this.light.color.copy(color);
     this.light.intensity = intensity;
     this.light.shadow.intensity = look.shadow; // shadows keep part of the light: a mid tone, not black

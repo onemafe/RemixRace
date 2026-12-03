@@ -34,6 +34,10 @@ class Pool {
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 4));
     this.points = new THREE.Points(g, mat);
     this.points.frustumCulled = false;
+    // empty until the first end(): a pool whose owner hasn't updated yet (CoastLife's fireworks before
+    // the coast) would otherwise draw all its points, every one at the origin, i.e. right at the car
+    g.setDrawRange(0, 0);
+    this.points.visible = false;
     scene.add(this.points);
     this.n = 0;
   }
@@ -42,15 +46,30 @@ class Pool {
   }
   put(x, y, z, r, g, b, a) {
     if (this.n >= this.max) return;
-    this.pos.set([x, y, z], this.n * 3);
-    this.col.set([r, g, b, a], this.n * 4);
+    const i = this.n * 3;
+    const k = this.n * 4;
+    this.pos[i] = x;
+    this.pos[i + 1] = y;
+    this.pos[i + 2] = z;
+    this.col[k] = r;
+    this.col[k + 1] = g;
+    this.col[k + 2] = b;
+    this.col[k + 3] = a;
     this.n++;
   }
   end() {
     const g = this.points.geometry;
     g.setDrawRange(0, this.n);
-    g.attributes.position.needsUpdate = true;
-    g.attributes.color.needsUpdate = true;
+    this.points.visible = this.n > 0; // no draw call (and no upload) while empty
+    if (!this.n) return;
+    const p = g.attributes.position;
+    const c = g.attributes.color;
+    p.clearUpdateRanges();
+    p.addUpdateRange(0, this.n * 3);
+    p.needsUpdate = true;
+    c.clearUpdateRanges();
+    c.addUpdateRange(0, this.n * 4);
+    c.needsUpdate = true;
   }
 }
 

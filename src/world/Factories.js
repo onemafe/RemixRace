@@ -21,6 +21,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bendMaterial } from '../render/bend.js';
 import { PALETTE } from './palette.js';
 import { ch, isChannel, onTheme } from '../theme.js';
+import { whiteAlphaTexture } from '../render/canvasTex.js';
 
 // ---------- glow materials ----------
 // Unlit, HDR colour (values > 1 feed the bloom). Works with InstancedMesh.setColorAt, so every
@@ -136,7 +137,7 @@ export function radialTexture() {
   grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd;
   g.fillRect(0, 0, 128, 128);
-  _radial = new THREE.CanvasTexture(c);
+  _radial = whiteAlphaTexture(c); // not a CanvasTexture: colour speckles in the faint rim on iPhones
   return _radial;
 }
 

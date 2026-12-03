@@ -223,13 +223,37 @@ export class Atmosphere {
     w.haloMat.userData.tint = this._edge;
     this._lastD = D;
 
-    // environment map follows the sky (cheap: a tiny sphere scene), ~once per second
-    if (this._frame++ % 60 === 0) {
+    // environment map follows the sky, rebuilt only once the sky has visibly changed. The scene is tiny
+    // but the PMREM filtering isn't (a fixed 256 px cube, ~25 ms of GPU): rebuilt every second, as it
+    // was, it dropped a frame every second on a phone. The sky drifts slowly between its keys, so this
+    // is every ~10-30 s (more often through the dawn and a theme crossfade).
+    if (this._envChanged(u)) {
+      const flash = u.flash.value; // never bake a lightning flash into it
+      u.flash.value = 0;
       const rt = this.pmrem.fromScene(w.envScene, 0.02);
+      u.flash.value = flash;
       if (this._envRT) this._envRT.dispose();
       this._envRT = rt;
       w.scene.environment = rt.texture;
     }
+  }
+
+  // has the sky (as the environment map sees it) changed enough since the last rebuild?
+  _envChanged(u) {
+    const sig = (this._envSig ||= []);
+    const now = this._envNow || (this._envNow = []);
+    now.length = 0;
+    // colours as sqrt (roughly perceptual: the night's tiny linear values count as much as the dawn's)
+    for (const c of [u.top.value, u.mid.value, u.horizon.value]) now.push(Math.sqrt(c.r), Math.sqrt(c.g), Math.sqrt(c.b));
+    // (not the horizon glow: it breathes with the bass, which the reflections don't need to follow)
+    now.push(u.sunAmt.value, u.sunDir.value.x, u.sunDir.value.y, u.sunDir.value.z);
+    let d = sig.length ? 0 : 1;
+    for (let i = 0; i < now.length && !d; i++) if (Math.abs(now[i] - sig[i]) > 0.025) d = 1;
+    if (d) {
+      sig.length = 0;
+      sig.push(...now);
+    }
+    return d === 1;
   }
 }
 

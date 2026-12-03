@@ -11,6 +11,7 @@ import { glowMat } from '../world/Factories.js';
 import { laneX, AHEAD, BEHIND } from '../world/road.js';
 import { APPEAR, SHOT } from './PinkCompanion.js';
 import { ch } from '../theme.js';
+import { whiteAlphaTexture } from '../render/canvasTex.js';
 
 // pitch class -> lane: the root (C#) runs down the middle, the riff swings around it
 const PC_LANE = { 1: 2, 3: 1, 4: 1, 5: 1, 6: 3, 7: 3, 8: 0, 9: 0, 10: 4, 11: 4, 0: 4, 2: 2 };
@@ -221,6 +222,6 @@ function ringTexture() {
   grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd;
   g.fillRect(0, 0, 128, 128);
-  _ringTex = new THREE.CanvasTexture(c);
+  _ringTex = whiteAlphaTexture(c);
   return _ringTex;
 }

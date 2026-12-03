@@ -61,7 +61,13 @@ const frag = /* glsl */ `
   varying vec2 vXZ;
   varying float vDepth;
 
-  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  // sin-free hash: fract(sin(big) * 43758) falls apart on phone GPUs (low-precision sin) at the road
+  // distances here (thousands of metres) and turns into per-pixel noise
+  float hash(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
   float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
@@ -167,10 +173,18 @@ const frag = /* glsl */ `
     } else if (side.x > 1.5 && beyond > 0.0) {
       // far below the cliff: city lights under a sea of clouds
       col = uValley;
-      vec2 c = floor(vec2(vP.x, s) / 7.0);
+      vec2 gp = vec2(vP.x, s) / 7.0;
+      vec2 c = floor(gp);
       float h = hash(c);
-      vec2 f = fract(vec2(vP.x, s) / 7.0) - (0.25 + 0.5 * vec2(hash(c + 1.7), hash(c + 4.2)));
-      float dotL = smoothstep(0.09, 0.0, length(f)) * step(0.55, h);
+      vec2 f = fract(gp) - (0.25 + 0.5 * vec2(hash(c + 1.7), hash(c + 4.2)));
+      // the lights are ~1 m dots, far below a pixel from up here: drawn as they were they flicker on and
+      // off between pixels as we drive (coloured sparkle, worst on a phone's smaller screen). So a light
+      // is never smaller than about a pixel (and dimmer as it grows: same light), and once a pixel spans
+      // several cells it shows their average glow
+      float fw = max(fwidth(gp.x), fwidth(gp.y)); // cells per pixel
+      float r = max(0.09, fw * 0.9);
+      float dotL = smoothstep(r, 0.0, length(f)) * (0.0081 / (r * r)) * step(0.55, h);
+      dotL = mix(dotL, 0.0034, smoothstep(0.2, 0.45, fw)); // 0.45 lit x the dot's area
       float tw = 0.7 + 0.3 * sin(uTime * 3.0 + h * 50.0);
       vec3 lc = mix(vec3(1.0, 0.72, 0.45), vec3(1.0, 0.35, 0.7), step(0.8, hash(c + 9.0)));
       col += lc * dotL * tw * uLights;

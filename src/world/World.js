@@ -48,6 +48,8 @@ import { bendMaterial } from '../render/bend.js';
 
 export { LANES, LANE_W, ROAD_HALF, laneX, hash };
 
+const START_LOT_REACH = 175; // m: the gas station's farthest part ahead of its origin (measured bounding box)
+
 export class World {
   constructor(scene, renderer, map) {
     this.scene = scene;
@@ -540,7 +542,10 @@ export class World {
     // lots: visible only near their position
     const end = this.map.endDistance;
     this.startLot.position.z = D;
-    this.startLot.visible = D < AHEAD;
+    // hidden once all of it is behind the camera (its exit lane reaches ~175 m ahead of its origin):
+    // kept on, its 4 point lights were shaded on every lit pixel and its ~250 draw calls ran all
+    // through the serpentine
+    this.startLot.visible = D < START_LOT_REACH + BEHIND + 15;
     if (this.startLot.visible) this.startLot.userData.update({ ...c, wet: this._wet ?? 0.5 });
     this.endLot.position.z = D - end;
     this.endLot.visible = end - D < AHEAD + 40;

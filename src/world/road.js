@@ -61,10 +61,21 @@ export class PropRow {
         n++;
       }
     }
+    // An empty row (a location that isn't on screen) draws nothing: hidden, so it costs no draw call in
+    // the main pass or the shadow map, and only the used instances are uploaded.
     for (const m of this.meshes) {
       m.count = n;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.visible = n > 0;
+      if (!n) continue;
+      const im = m.instanceMatrix;
+      im.clearUpdateRanges();
+      im.addUpdateRange(0, n * 16);
+      im.needsUpdate = true;
+      if (m.instanceColor) {
+        m.instanceColor.clearUpdateRanges();
+        m.instanceColor.addUpdateRange(0, n * 3);
+        m.instanceColor.needsUpdate = true;
+      }
     }
   }
 }

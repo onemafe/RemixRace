@@ -5,6 +5,7 @@ import { patchBend, bendMaterial } from '../render/bend.js';
 import { glowMat, loadParts, neon, partOf, partsGroup, radialTexture, groundBanded } from './Factories.js';
 import { ROAD_HALF, PropRow, hash } from './road.js';
 import { ch } from '../theme.js';
+import { whiteAlphaTexture } from '../render/canvasTex.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 
@@ -721,7 +722,6 @@ function cloudTexture() {
   g.setTransform(1, 0, 0, 0.5, 0, 32);
   g.fillStyle = m;
   g.fillRect(0, -64, 256, 256);
-  _cloud = new THREE.CanvasTexture(c);
-  _cloud.colorSpace = THREE.SRGBColorSpace;
+  _cloud = whiteAlphaTexture(c, THREE.SRGBColorSpace); // not a CanvasTexture: colour speckles on iPhones
   return _cloud;
 }

@@ -13,6 +13,8 @@ import { PALETTE } from './palette.js';
 import { makePier } from './Pier.js';
 import { hash } from './road.js';
 import { cssOf, isChannel, themedCanvas } from '../theme.js';
+import { GullFlock } from './GullFlock.js';
+import { mergeStatic } from '../render/mergeStatic.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
@@ -79,6 +81,7 @@ export function makeEndLot(mats, PARK_X, map) {
     return o;
   };
   const lamps = []; // { mats: [glow...], light?, s } — switched off by World.dawnOff
+  const noMerge = []; // kept out of the static batching at the end (they move or load their GLB later)
 
   // ------------------------------------------------------------------ lot surface
   // (reaches back to z = +125, where we turn off the road, so we never drive in over bare ground)
@@ -102,12 +105,14 @@ export function makeEndLot(mats, PARK_X, map) {
     c.position.set(PARK_X + k * 3.6, 0, 0);
     c.rotation.y = rot;
     lot.add(c);
+    noMerge.push(c);
   }
   const pink = makeParkedCar(mats, PALETTE.neonPink);
   pink.name = 'PinkCar';
   loadModel(`${import.meta.env.BASE_URL}models/pink_car.glb`, pink);
   pink.position.set(PARK_X + 3.6, 0, 0);
   lot.add(pink);
+  noMerge.push(pink);
 
   // ------------------------------------------------------------------ diner
   // facing the stalls (+Z), right of the power line (x = 21.5)
@@ -186,6 +191,7 @@ export function makeEndLot(mats, PARK_X, map) {
     c.position.set(41.5, 0, 53 + k * 3.6);
     c.rotation.y = -Math.PI / 2; // nose to the back of the lot
     lot.add(c);
+    noMerge.push(c);
   }
   for (let k = 0; k <= 16; k++) box(mats.paint, 5.6, 0.02, 0.14, 41.5, 0.02, 51.2 + k * 3.6);
 
@@ -302,6 +308,7 @@ export function makeEndLot(mats, PARK_X, map) {
   const pier = makePier();
   pier.group.scale.x = -1; // out to sea on the right of the road (see Pier.js)
   lot.add(pier.group);
+  noMerge.push(pier.group); // (the wheel turns, its lights blink)
 
   // ------------------------------------------------------------------ gulls
   const gullMat = bendMaterial(new THREE.MeshBasicMaterial({ color: 0x3a2e3a }));
@@ -311,15 +318,19 @@ export function makeEndLot(mats, PARK_X, map) {
   const FLOCKS = [[-10, 22, -100, 7], [-70, 26, -170, 6], [55, 34, -60, 5], [8, 40, -260, 6], [-35, 18, -30, 4]];
   let k = 0;
   for (const [fx, fy, fz, n] of FLOCKS) for (let j = 0; j < n; j++, k++) {
-    const gull = makeGull(gullMat);
-    gull.userData.c = new THREE.Vector3(fx - 12 + hash(k, 50) * 24, fy - 5 + hash(k, 51) * 10, fz - 20 + hash(k, 52) * 40);
-    gull.userData.r = 8 + hash(k, 53) * 16;
-    gull.userData.w = (0.18 + hash(k, 54) * 0.15) * (hash(k, 55) < 0.5 ? -1 : 1);
-    gull.userData.ph = hash(k, 56) * 6.28;
-    gulls.push(gull);
-    lot.add(gull);
+    gulls.push({
+      c: new THREE.Vector3(fx - 12 + hash(k, 50) * 24, fy - 5 + hash(k, 51) * 10, fz - 20 + hash(k, 52) * 40),
+      r: 8 + hash(k, 53) * 16,
+      w: (0.18 + hash(k, 54) * 0.15) * (hash(k, 55) < 0.5 ? -1 : 1),
+      ph: hash(k, 56) * 6.28,
+    });
   }
+  const flock = new GullFlock(gullMat, gulls.length); // one draw call per part for the whole flock
+  lot.add(flock.group);
+  noMerge.push(flock.group);
 
+  // the rest never moves: one mesh per material (the diner, kerbs, markings, lamp posts, boardwalk...)
+  mergeStatic(lot, noMerge);
   lot.traverse((o) => (o.frustumCulled = false));
 
   // ------------------------------------------------------------------ update
@@ -340,19 +351,16 @@ export function makeEndLot(mats, PARK_X, map) {
     dinerL.intensity = 10 * (0.4 + 0.6 * fade);
     pier.update(t, beat, fade);
     // gulls: slow circles, flapping in bursts, gliding in between
-    for (const g of gulls) {
-      const u = g.userData;
+    gulls.forEach((u, i) => {
       const a = t * u.w + u.ph;
-      g.position.set(u.c.x + Math.cos(a) * u.r, u.c.y + Math.sin(t * 0.4 + u.ph) * 1.5, u.c.z + Math.sin(a) * u.r * 0.6);
       // face along the circle (model nose = -Z), banking into the turn
       const dx = -Math.sin(a) * u.w;
       const dz = Math.cos(a) * u.w * 0.6;
-      g.rotation.set(0, Math.atan2(-dx, -dz), 0);
-      g.rotateZ((u.w > 0 ? -1 : 1) * 0.3);
       const flapping = Math.sin(t * 0.7 + u.ph * 3) > 0.1;
       const f = flapping ? Math.sin(t * 9 + u.ph) * 0.55 : 0.12;
-      for (const w of u.wings) w.rotation.z = w.userData.side * f;
-    }
+      flock.set(i, u.c.x + Math.cos(a) * u.r, u.c.y + Math.sin(t * 0.4 + u.ph) * 1.5, u.c.z + Math.sin(a) * u.r * 0.6, Math.atan2(-dx, -dz), (u.w > 0 ? -1 : 1) * 0.3, f);
+    });
+    flock.setCount(gulls.length);
   };
   return lot;
 }

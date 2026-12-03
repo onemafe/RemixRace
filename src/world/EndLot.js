@@ -15,6 +15,7 @@ import { hash } from './road.js';
 import { cssOf, isChannel, themedCanvas } from '../theme.js';
 import { GullFlock } from './GullFlock.js';
 import { mergeStatic } from '../render/mergeStatic.js';
+import { virtualLight } from './LightPool.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
@@ -171,9 +172,10 @@ export function makeEndLot(mats, PARK_X, map) {
   poleSign.position.set(11.6, 9.2, -32);
   lot.add(poleSign);
   // warm light spilling from the windows onto the cars' noses
-  const dinerL = new THREE.PointLight(0xffc890, 10, 16, 2);
+  const dinerL = virtualLight(0xffc890, 10, 16); // (world/LightPool.js)
   dinerL.position.set(D0.x - 3, 2.2, front + 2);
   lot.add(dinerL);
+  lot.userData.lights = [dinerL];
 
   // ------------------------------------------------------------------ palms in the lot
   const pp = makePalmParts();

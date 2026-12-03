@@ -15,6 +15,7 @@ import { ROAD_HALF, hash } from './road.js';
 import { cssOf, isChannel, themedCanvas } from '../theme.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeStatic } from '../render/mergeStatic.js';
+import { virtualLight } from './LightPool.js';
 
 // Solid parts modelled in Blender (tools/blender/build_station.py -> public/models/station.glb): each
 // object is a set of meshes named <Object>_<Material>, modelled round its own origin on the ground.
@@ -419,7 +420,7 @@ export function makeGasStation(mats, PARK_X, map, roadMat = null) {
     exit.add(g);
     exitLamps.push(g);
   }
-  const exitLight = new THREE.PointLight(0xffd2a0, 9, 22, 2);
+  const exitLight = virtualLight(0xffd2a0, 9, 22); // (world/LightPool.js)
   exitLight.position.set(outer(32) - 0.3, 7.2, -32);
   exit.add(exitLight);
   loadParts('roadside.glb').then((parts) => {
@@ -539,16 +540,13 @@ export function makeGasStation(mats, PARK_X, map, roadMat = null) {
   }
 
   // ------------------------------------------------------------------ lights
-  const canopyLights = [];
-  for (const dz of [-4, 4]) {
-    const L = new THREE.PointLight(0xe8f0ff, 14, 20, 2);
-    L.position.set(cx, 4.9, dz);
-    st.add(L);
-    canopyLights.push(L);
-  }
-  const shopL = new THREE.PointLight(0xffd2a0, 6, 14, 2);
-  shopL.position.set(shopX - 6, 2.5, 3);
-  st.add(shopL);
+  // Virtual lights (world/LightPool.js: the game has 2 real point lights in all): one under the middle
+  // of the canopy (it was two, 8 m apart: same light on the forecourt, a bit brighter and wider) and
+  // the exit lamp. The shop's own light is gone: its windows glow on their own.
+  const canopyLight = virtualLight(0xe8f0ff, 22, 24);
+  canopyLight.position.set(cx, 4.9, 0);
+  st.add(canopyLight);
+  st.userData.lights = [canopyLight, exitLight];
 
   // ------------------------------------------------------------------ moths + drips
   const mothSrc = [[cx, 4.9, -3], [cx, 4.9, 3], [front - 0.4, 3.0, 4.7], [X - 4.8, 2.5, 10.5]];
@@ -639,7 +637,7 @@ export function makeGasStation(mats, PARK_X, map, roadMat = null) {
       sum += v;
     }
     const lit = sum / panels.length;
-    for (const L of canopyLights) L.intensity = 14 * (0.22 + 0.78 * lit);
+    canopyLight.intensity = 22 * (0.22 + 0.78 * lit);
 
     // contour: a light running round once, then steady with a guitar pulse
     const run = (beat - sched.contour) / 1.5;

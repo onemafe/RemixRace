@@ -32,6 +32,7 @@ import { makeGasStation } from './GasStation.js';
 import { makeEndLot } from './EndLot.js';
 import { Mountains } from './Mountains.js';
 import { LightSweep } from './LightSweep.js';
+import { LightPool } from './LightPool.js';
 import { lookUniforms, LAMP_N } from '../render/stylize.js';
 import { makeHalo, makeCone, glowUniforms } from './LampGlow.js';
 import { BridgeHarp } from './BridgeHarp.js';
@@ -108,8 +109,9 @@ export class World {
     }
     for (const b of this.billboards.boards) b.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     // street lamps light the world analytically (render/stylize.js: no real lights); tunnel lights
-    // are still real point lights sweeping past the car
+    // are point lights sweeping past the car (virtual: they take the pool's real lights in a tunnel)
     this.dawnOff = this.dawnOff.bind(this);
+    this.lightPool = new LightPool(scene); // the only point lights in the game (world/LightPool.js)
     this.tunnelLights = new LightSweep(scene, 0xffa040, 1, 12, 16, (i) => {
       const s = i * 12 + 6;
       const tun = this.biomes.tunnelNear(s);
@@ -568,6 +570,13 @@ export class World {
     this.shoreLife.update(c, D, camera, this.dummy); // (after the coast: both set the sea's reflections)
     this.vignettes.update(c, D, camera, this.dummy);
     this.tunnelLights.update(D, () => 90 * (0.8 + c.pulse * 0.8));
+    // the 2 real point lights go to whichever virtual ones are on (the lots and the tunnel never overlap)
+    const pool = this.lightPool;
+    pool.begin();
+    for (const v of this.startLot.userData.lights ?? []) pool.add(v);
+    for (const v of this.endLot.userData.lights ?? []) pool.add(v);
+    for (const { L } of this.tunnelLights.lights) pool.add(L);
+    pool.end();
     this.roadMat.userData.uniforms.uD.value = D;
     this.billboards.update(c.t, D);
     // windows go dark in the build-up and the whole city switches on with the drop

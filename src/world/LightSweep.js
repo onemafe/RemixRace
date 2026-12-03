@@ -1,8 +1,9 @@
-// Real point lights that sit at the nearest roadside light sources (street lamps, tunnel lights).
+// Point lights that sit at the nearest roadside light sources (tunnel lights): virtual ones
+// (world/LightPool.js), which World hands to the shared real lights.
 // Two per row (the one just behind and the one just ahead), so as the car drives under them the
 // highlights sweep over the body and the wet road — and the hand-over never pops.
-import * as THREE from 'three';
 import { elev } from '../render/bend.js';
+import { virtualLight } from './LightPool.js';
 
 export class LightSweep {
   // place(i, v) -> { s, x, y } | null  : light source with index i on row v (road distance s)
@@ -13,7 +14,7 @@ export class LightSweep {
     this.lights = [];
     for (let v = 0; v < rows; v++) {
       for (let k = 0; k < 2; k++) {
-        const L = new THREE.PointLight(color, 0, range, 2);
+        const L = virtualLight(color, 0, range);
         scene.add(L);
         this.lights.push({ L, v, k });
       }

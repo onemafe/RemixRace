@@ -75,8 +75,10 @@ const frag = /* glsl */ `
   }
   float fbm(vec2 p) {
     float v = 0.0, a = 0.5;
-    for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= 0.5; }
-    return v;
+    // 3 octaves (was 5: the finest ones were ~1-2 m ripples and drifts, a lot of per-pixel noise);
+    // scaled to the old range (0.97 / 0.875), so every threshold on it keeps its meaning
+    for (int i = 0; i < 3; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= 0.5; }
+    return v * 1.107;
   }
 
   void main() {
@@ -85,8 +87,10 @@ const frag = /* glsl */ `
     for (int i = 1; i < ${GROUND_N}; i++) if (s >= uS[i]) bi = i;
     vec3 side = vP.x < 0.0 ? uL[bi] : uR[bi];
     float beyond = abs(vP.x) - side.y;
-    // clouds overhead: sun shadows at dawn; at night they only dim the moon path on the water
-    float cloud = cloudShadowAt(vec3(vP.x, 0.0, uD - vP.z));
+    // clouds overhead: sun shadows at dawn; at night they only dim the moon path on the water, so on
+    // land they aren't computed at all until the sun shadows come in
+    bool water = side.x > 0.5 && side.x < 1.5 && beyond >= 0.0;
+    float cloud = uCloudShadow > 0.001 || water ? cloudShadowAt(vec3(vP.x, 0.0, uD - vP.z)) : 0.0;
     float sunShade = 1.0 - uCloudShadow * cloud;
     vec3 col = uLand * (1.0 + uDay * 2.5 * sunShade);
     vec3 glow = vec3(0.0); // light reflected on the water: added after the fog, so far lights still read

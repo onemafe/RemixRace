@@ -89,7 +89,9 @@ export class Clouds {
           if (d.y < 0.008) discard;
           float t = (${CLOUD_H.toFixed(1)} - uCam.y) / max(d.y, 0.03);
           vec2 q = cl_plane(vec2(uCam.x + d.x * t, uCam.z + d.z * t - uCloudD));
-          float n = cl_field(q, 5);
+          // 3 octaves (was 5): the finest two (~30-60 m wisps up at the deck) only frayed the outlines,
+          // at the cost of a lot of per-pixel noise over half the screen
+          float n = cl_field(q, 3);
           // towards the horizon the deck is too far to resolve: settle to an even, thinner band
           float far = smoothstep(0.22, 0.03, d.y);
           n = mix(n, 0.48 + uCloudCover * 0.18, far * 0.75);
@@ -122,7 +124,7 @@ export class Clouds {
           dens = mix(dens, densP, paint);
           // light from the moon / sun: brighter where the field thins out towards it
           vec2 L = normalize(uKeyDir.xz + vec2(1e-4));
-          float nL = cl_field(q + L * 0.05, 4);
+          float nL = cl_field(q + L * 0.05, 2); // (2: the light / shade zones only need the big shapes)
           float shade = clamp(0.5 + (n - nL) * 6.0, 0.0, 1.0);
           shade = mix(shade, softSteps(shade, 2.0, 0.12), paint); // 2-3 tones
           vec3 col = uDark + uKeyCol * uKeyAmt * shade * (0.35 + 0.65 * (1.0 - dens));

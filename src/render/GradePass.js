@@ -1,4 +1,6 @@
-// Final "painted" look, one full-screen pass in linear HDR between the bloom and OutputPass (ACES + sRGB).
+// Final "painted" look, one full-screen pass from the linear HDR frame (after the bloom) straight to the
+// display image: it also does the tone mapping (ACES) and the sRGB encoding, i.e. it is the OutputPass too
+// (one full-screen pass less: on phones each one is a full read + write of a half-float target).
 // The image stays sharp and clean; it only gets a few painterly decisions on top:
 //
 //   1. ink     : thin, soft outlines where something stands in front of something else (depth
@@ -10,6 +12,7 @@
 //   3. split   : cool violet/teal shadows, rose (pink theme) or amber (warm theme) highlights
 //   4. film    : slightly softer saturation, lifted tinted blacks, a soft tinted vignette
 //   5. penalty : uSat / uDim from the game (hit a car: the world drains of colour and dims)
+//   6. output  : the renderer's tone mapping and output colour space (as OutputPass does it)
 // (The tones themselves come from the lighting, render/stylize.js: no tone terraces or grain here.)
 //
 // uFilm (0..1) scales the whole look; with uFilm = 0 the pass only does the penalty (key G compares).
@@ -21,6 +24,17 @@
 // render targets (WebGL2: free to sample). Without a composer the ink is simply off.
 import * as THREE from 'three';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+// renderer tone mapping -> the define its chunk function expects (three/addons OutputPass does the same)
+const TONE_DEFINES = {
+  [THREE.LinearToneMapping]: 'LINEAR_TONE_MAPPING',
+  [THREE.ReinhardToneMapping]: 'REINHARD_TONE_MAPPING',
+  [THREE.CineonToneMapping]: 'CINEON_TONE_MAPPING',
+  [THREE.ACESFilmicToneMapping]: 'ACES_FILMIC_TONE_MAPPING',
+  [THREE.AgXToneMapping]: 'AGX_TONE_MAPPING',
+  [THREE.NeutralToneMapping]: 'NEUTRAL_TONE_MAPPING',
+  [THREE.CustomToneMapping]: 'CUSTOM_TONE_MAPPING',
+};
 import { onTheme, theme } from '../theme.js';
 
 // pink theme -> warm theme. Tints are normalised to luminance 1 below, so they shift hue, not brightness.
@@ -62,11 +76,13 @@ const shader = {
     uTexel: { value: new THREE.Vector2(1, 1) }, // 1 / render target size (device pixels)
     uPx: { value: 1 }, // device pixels per CSS pixel
     uNearFar: { value: new THREE.Vector2(0.1, 1000) },
+    toneMappingExposure: { value: 1 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
+    #include <tonemapping_pars_fragment>
     uniform sampler2D tDiffuse;
     uniform sampler2D tDepth;
     uniform float uSat, uDim, uFilm;
@@ -149,6 +165,26 @@ const shader = {
       // ---- 5. penalty (always) ---------------------------------------------------------------------
       float lf = dot(c, LUMA);
       gl_FragColor = vec4(mix(vec3(lf), c, uSat) * uDim, src.a);
+
+      // ---- 6. output: tone mapping + colour space (defines set from the renderer) ---------------------
+      #if defined( LINEAR_TONE_MAPPING )
+        gl_FragColor.rgb = LinearToneMapping( gl_FragColor.rgb );
+      #elif defined( REINHARD_TONE_MAPPING )
+        gl_FragColor.rgb = ReinhardToneMapping( gl_FragColor.rgb );
+      #elif defined( CINEON_TONE_MAPPING )
+        gl_FragColor.rgb = CineonToneMapping( gl_FragColor.rgb );
+      #elif defined( ACES_FILMIC_TONE_MAPPING )
+        gl_FragColor.rgb = ACESFilmicToneMapping( gl_FragColor.rgb );
+      #elif defined( AGX_TONE_MAPPING )
+        gl_FragColor.rgb = AgXToneMapping( gl_FragColor.rgb );
+      #elif defined( NEUTRAL_TONE_MAPPING )
+        gl_FragColor.rgb = NeutralToneMapping( gl_FragColor.rgb );
+      #elif defined( CUSTOM_TONE_MAPPING )
+        gl_FragColor.rgb = CustomToneMapping( gl_FragColor.rgb );
+      #endif
+      #ifdef SRGB_TRANSFER
+        gl_FragColor = sRGBTransferOETF( gl_FragColor );
+      #endif
     }`,
 };
 
@@ -156,6 +192,10 @@ class GradePass extends ShaderPass {
   constructor(camera) {
     super(shader);
     this.camera = camera;
+    // the pass does the tone mapping itself (step 6): three must not add its own (it would, as the last
+    // pass drawing to the screen with ?fxaa=0, and define the tone mapping functions a second time)
+    this.material.toneMapped = false;
+    this._out = null;
     this._lerpTheme = this._lerpTheme.bind(this);
     onTheme(this._lerpTheme);
   }
@@ -178,6 +218,16 @@ class GradePass extends ShaderPass {
     u.uTexel.value.set(1 / readBuffer.width, 1 / readBuffer.height);
     u.uPx.value = renderer.getPixelRatio();
     if (this.camera) u.uNearFar.value.set(this.camera.near, this.camera.far);
+    u.toneMappingExposure.value = renderer.toneMappingExposure;
+    const out = `${renderer.toneMapping}|${renderer.outputColorSpace}`;
+    if (out !== this._out) {
+      this._out = out;
+      const d = (this.material.defines = {});
+      const tm = TONE_DEFINES[renderer.toneMapping];
+      if (tm) d[tm] = '';
+      if (THREE.ColorManagement.getTransfer(renderer.outputColorSpace) === THREE.SRGBTransfer) d.SRGB_TRANSFER = '';
+      this.material.needsUpdate = true;
+    }
     super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
   }
 }

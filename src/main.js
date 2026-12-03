@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 
 import trackData from './data/trackmap.json';
@@ -65,7 +64,8 @@ composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.75, 0.3, 1.0);
 bloom.enabled = perfOpts.bloom;
 composer.addPass(bloom);
-// painted look: ink outlines, themed split toning, vignette (+ hit penalty)
+// painted look: ink outlines, themed split toning, vignette (+ hit penalty); also the output step (ACES
+// tone mapping + sRGB), so there's no separate OutputPass
 const grade = createGradePass({ composer, camera });
 grade.uniforms.uFilm.value = new URLSearchParams(location.search).get('look') === 'off' ? 0 : 1;
 composer.addPass(grade);
@@ -81,7 +81,6 @@ const dynRes =
         redraw = true;
       })
     : null;
-composer.addPass(new OutputPass());
 // antialiasing, last (on the final sRGB image), on every device. Not MSAA on the composer targets: the
 // ink outlines need the scene depth as a texture, and resolving a multisampled depth into it fails on
 // some drivers (the whole frame came out NaN, i.e. black).

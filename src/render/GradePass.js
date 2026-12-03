@@ -3,6 +3,7 @@
 // (one full-screen pass less: on phones each one is a full read + write of a half-float target).
 // The image stays sharp and clean; it only gets a few painterly decisions on top:
 //
+//   0. bloom   : the bloom mips (render/Bloom.js: the bloom pass leaves its last composite + blend to us)
 //   1. ink     : thin, soft outlines where something stands in front of something else (depth
 //                silhouettes only, never texture detail), plum / brown rather than black, only close
 //                to the camera (they fade out with distance) and never over lamps or glowing things.
@@ -52,6 +53,14 @@ const shader = {
   uniforms: {
     tDiffuse: { value: null },
     tDepth: { value: null },
+    // bloom mips and their weights (render/Bloom.js MipBloomPass; weights 0 = no bloom)
+    tBloom0: { value: null },
+    tBloom1: { value: null },
+    tBloom2: { value: null },
+    tBloom3: { value: null },
+    tBloom4: { value: null },
+    uBloomW: { value: [0, 0, 0, 0, 0] },
+    uBloomOn: { value: 0 },
     // driven by the game
     uSat: { value: 1 }, // 1 = full colour, 0 = grey (hit penalty)
     uDim: { value: 1 }, // brightness multiplier (hit penalty)
@@ -85,6 +94,9 @@ const shader = {
     #include <tonemapping_pars_fragment>
     uniform sampler2D tDiffuse;
     uniform sampler2D tDepth;
+    uniform sampler2D tBloom0, tBloom1, tBloom2, tBloom3, tBloom4;
+    uniform float uBloomW[5];
+    uniform float uBloomOn;
     uniform float uSat, uDim, uFilm;
     uniform float uInk, uInkWidth, uContrast, uLookSat, uVignette;
     uniform vec2 uInkEdge, uInkFade;
@@ -108,6 +120,12 @@ const shader = {
     void main() {
       vec4 src = texture2D(tDiffuse, vUv);
       vec3 c = max(src.rgb, vec3(0.0));
+      // ---- 0. bloom (what UnrealBloomPass's composite + additive blend did) ----------------------------
+      if (uBloomOn > 0.0) {
+        c += uBloomW[0] * texture2D(tBloom0, vUv).rgb + uBloomW[1] * texture2D(tBloom1, vUv).rgb +
+             uBloomW[2] * texture2D(tBloom2, vUv).rgb + uBloomW[3] * texture2D(tBloom3, vUv).rgb +
+             uBloomW[4] * texture2D(tBloom4, vUv).rgb;
+      }
       float film = uFilm;
 
       if (film > 0.0) {
@@ -189,9 +207,10 @@ const shader = {
 };
 
 class GradePass extends ShaderPass {
-  constructor(camera) {
+  constructor(camera, bloom) {
     super(shader);
     this.camera = camera;
+    this.bloom = bloom; // MipBloomPass or null
     // the pass does the tone mapping itself (step 6): three must not add its own (it would, as the last
     // pass drawing to the screen with ?fxaa=0, and define the tone mapping functions a second time)
     this.material.toneMapped = false;
@@ -219,6 +238,18 @@ class GradePass extends ShaderPass {
     u.uPx.value = renderer.getPixelRatio();
     if (this.camera) u.uNearFar.value.set(this.camera.near, this.camera.far);
     u.toneMappingExposure.value = renderer.toneMappingExposure;
+    const b = this.bloom;
+    if (b) {
+      const w = b.updateWeights();
+      for (let i = 0; i < 5; i++) u.uBloomW.value[i] = w[i];
+      const mips = b.mips;
+      u.tBloom0.value = mips[0];
+      u.tBloom1.value = mips[1];
+      u.tBloom2.value = mips[2];
+      u.tBloom3.value = mips[3];
+      u.tBloom4.value = mips[4];
+    }
+    u.uBloomOn.value = b?.enabled && b.strength > 0 ? 1 : 0;
     const out = `${renderer.toneMapping}|${renderer.outputColorSpace}`;
     if (out !== this._out) {
       this._out = out;
@@ -232,12 +263,13 @@ class GradePass extends ShaderPass {
   }
 }
 
-// createGradePass({ composer, camera }): pass the composer to get the ink outlines (it gets depth textures).
-export function createGradePass({ composer = null, camera = null } = {}) {
+// createGradePass({ composer, camera, bloom }): pass the composer to get the ink outlines (it gets depth
+// textures), and the MipBloomPass (render/Bloom.js) whose mips this pass adds.
+export function createGradePass({ composer = null, camera = null, bloom = null } = {}) {
   if (composer) {
     for (const rt of [composer.renderTarget1, composer.renderTarget2]) {
       if (!rt.depthTexture) rt.depthTexture = new THREE.DepthTexture(rt.width, rt.height);
     }
   }
-  return new GradePass(camera);
+  return new GradePass(camera, bloom);
 }

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 
 import trackData from './data/trackmap.json';
@@ -16,6 +15,7 @@ import { Traffic } from './traffic/Traffic.js';
 import { BassRoll } from './traffic/BassRoll.js';
 import { LightTrails } from './fx/LightTrails.js';
 import { createGradePass } from './render/GradePass.js';
+import { MipBloomPass } from './render/Bloom.js';
 import { elev, skyFogUniforms } from './render/bend.js';
 import { Shadows } from './render/Shadows.js';
 import { Spray, Fireworks, Exhaust } from './fx/Particles.js';
@@ -60,13 +60,13 @@ const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 18
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-// bloom: soft glow round the light sources (halation)
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.75, 0.3, 1.0);
+// bloom: soft glow round the light sources (halation); its mips are added by the grade pass (render/Bloom.js)
+const bloom = new MipBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.75, 0.3, 1.0);
 bloom.enabled = perfOpts.bloom;
 composer.addPass(bloom);
 // painted look: ink outlines, themed split toning, vignette (+ hit penalty); also the output step (ACES
 // tone mapping + sRGB), so there's no separate OutputPass
-const grade = createGradePass({ composer, camera });
+const grade = createGradePass({ composer, camera, bloom });
 grade.uniforms.uFilm.value = new URLSearchParams(location.search).get('look') === 'off' ? 0 : 1;
 composer.addPass(grade);
 // every knob of the look: render/look.js; L (or ?tune): sliders, saved in localStorage

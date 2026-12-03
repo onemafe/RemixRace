@@ -76,10 +76,10 @@ class Pool {
 // ---------------------------------------------------------------- wheel spray
 // Water thrown up by the rear tyres: many thin, short streaks (line segments stretched along their
 // motion relative to the car, so at speed they read as water whipping back) + a few soft mist puffs.
-const REAR_AXLE = 1.42; // m behind the car centre (both Blender cars: build_player_car / build_pink_car WHEELS)
-
+// rear axle, m behind the car centre (the Wheel_RL / RR nodes: player_car.glb 1.42, pink_car.glb 1.40)
 export class Spray {
-  constructor(scene) {
+  constructor(scene, rearAxle = 1.42) {
+    this.axle = rearAxle;
     const MAX = 700;
     this.max = MAX;
     this.pos = new Float32Array(MAX * 2 * 3);
@@ -106,28 +106,7 @@ export class Spray {
     const amt = wet * Math.min(1, speed / 30);
     const cy = Math.cos(yaw);
     const sy = Math.sin(yaw);
-    // ---- emit streaks off the back of each rear tyre (narrow cone, up and back): the tread lifts the
-    // water out of the contact patch and flings it off just behind it (rear axle 1.42 m behind the car's
-    // centre, tyres 0.84 m out). The water barely keeps up with the car (the tyre throws it backwards), so
-    // it streams out behind, never under the body
-    this._acc += amt * 900 * dt;
-    while (this._acc > 1 && this.p.length < this.max) {
-      this._acc -= 1;
-      const side = Math.random() < 0.5 ? -1 : 1;
-      const wx = side * 0.84; // the tyre's centre line
-      const wz = REAR_AXLE + 0.3 + Math.random() * 0.2; // just behind the contact patch (car frame, +z = back)
-      this.p.push({
-        x: carX + wx * cy + wz * sy,
-        y: 0,
-        s: D - (wz * cy - wx * sy),
-        vx: side * (0.2 + Math.random() * 0.9),
-        vy: 1.2 + Math.random() * 2.8,
-        vs: speed * (0.2 + Math.random() * 0.3), // much slower than the car: streams back behind it
-        age: 0,
-        life: 0.18 + Math.random() * 0.22,
-      });
-    }
-    let n = 0;
+    // ---- move the streaks already in the air
     const keep = [];
     for (const q of this.p) {
       q.age += dt;
@@ -138,8 +117,39 @@ export class Spray {
       q.s += q.vs * dt;
       if (q.y < 0) continue;
       keep.push(q);
+    }
+    // ---- emit streaks off the back of each rear tyre (narrow cone, up and back): the tread lifts the
+    // water out of the contact patch, so the spray starts 1-2 cm behind the rear axle (tyres 0.84 m
+    // out). The water barely keeps up with the car (the tyre throws it backwards), so it streams out
+    // behind. A new streak left the tyre somewhere in the last frame (age a): the car was then a * speed
+    // further back on the road, so it is placed where that throw has got to by now, and its tail starts
+    // right at the tyre. (Placed at the tyre as of now and then moved a whole frame, its first frame
+    // used to reach forward under the car, up to half a metre at speed.)
+    this._acc += amt * 900 * dt;
+    while (this._acc > 1 && keep.length < this.max) {
+      this._acc -= 1;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const wx = side * 0.84; // the tyre's centre line
+      const wz = this.axle + 0.01 + Math.random() * 0.01; // 1-2 cm behind the axle (car frame, +z = back)
+      const a = Math.random() * dt;
+      const vx = side * (0.2 + Math.random() * 0.9);
+      const vy = 1.2 + Math.random() * 2.8;
+      const vs = speed * (0.2 + Math.random() * 0.3); // much slower than the car: streams back behind it
+      keep.push({
+        x: carX + wx * cy + wz * sy + vx * a,
+        y: vy * a - 4.9 * a * a,
+        s: D - (wz * cy - wx * sy) - (speed - vs) * a,
+        vx,
+        vy: vy - 9.8 * a,
+        vs,
+        age: a,
+        life: 0.18 + Math.random() * 0.22,
+      });
+    }
+    let n = 0;
+    for (const q of keep) {
       // tail = where it was ~25 ms ago relative to the car (motion streak), but never from before it
-      // left the tyre: a fresh streak would otherwise reach forward under the car
+      // left the tyre
       const rel = speed - q.vs;
       const k = (1 - q.age / q.life) * 0.5;
       const z = D - q.s + z0;
@@ -161,7 +171,7 @@ export class Spray {
     while (this._macc > 1) {
       this._macc -= 1;
       const side = Math.random() < 0.5 ? -1 : 1;
-      const wz = REAR_AXLE + 1.2; // behind the rear bumper
+      const wz = this.axle + 1.2; // behind the rear bumper
       this.m.push({ x: carX + side * 0.84 * cy + wz * sy, y: 0, s: D - (wz * cy - side * 0.84 * sy), vx: side * 0.6, vy: 0.6, vs: speed * 0.8, age: 0, life: 0.8 + Math.random() * 0.5 });
     }
     this.mist.begin();

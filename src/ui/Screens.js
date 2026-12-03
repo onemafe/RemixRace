@@ -75,10 +75,11 @@ const EXTRA = {
 
 // Draw the screen's pink mass round its text block (the union of its visible children), centred on it
 // and large enough that the dithered edge stays outside the text, plus the corner mass and the drops.
+// Returns where the main mass ends at the bottom (px from the top), or null.
 export function fitMass(screen, kind) {
   const svg = screen.querySelector('.mass');
   const box = screen.querySelector('.tblock, .col');
-  if (!svg || !box) return;
+  if (!svg || !box) return null;
   const W = innerWidth;
   const H = innerHeight;
   const ex = EXTRA[kind][H > W ? 'p' : 'l'];
@@ -94,7 +95,7 @@ export function fitMass(screen, kind) {
     r = Math.max(r, q.right);
     b = Math.max(b, q.bottom);
   }
-  if (!(r > l)) return;
+  if (!(r > l)) return null;
   seed = 31;
   const pad = Math.max(28, Math.min(W, H) * 0.07);
   // an ellipse through the corners of the block (x sqrt 2), plus room for the dithered edge
@@ -106,6 +107,8 @@ export function fitMass(screen, kind) {
     `<g filter="url(#ragS)">${ex.drops
       .map(([x, y, s], i) => `<path d="${DROP}" transform="translate(${f1(x * W)} ${f1(y * H)}) scale(${f1(s * W)})" fill="${i === 1 ? '#ff99c7' : '#fff'}"/>`)
       .join('')}</g>`;
+  const [, cy, , ry] = masses[0];
+  return cy + ry;
 }
 
 // The cassette (pause / end card): a flat white body with torn edges, the cover as its label, reels

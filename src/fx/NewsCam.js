@@ -102,10 +102,15 @@ export class NewsCam {
 
   _setRun(text) {
     this.run.innerHTML = esc(text);
-    // restart the scroll at a steady reading speed
+    this._runS = Math.max(6, text.length / CHARS_PER_S);
+    this._restartRun();
+  }
+
+  // the scroll from its start, at a steady reading speed
+  _restartRun() {
     this.run.style.animation = 'none';
     void this.run.offsetWidth;
-    this.run.style.animation = `news-run ${Math.max(6, text.length / CHARS_PER_S).toFixed(1)}s linear infinite`;
+    this.run.style.animation = `news-run ${this._runS.toFixed(1)}s linear infinite`;
   }
 
   // k: 0..1 on air (in the spotlight); airTime: seconds on air; carX: our car; heli: its world position
@@ -130,7 +135,12 @@ export class NewsCam {
     const target = k > 0.5 ? 1 : 0;
     this.k += (target - this.k) * (1 - Math.exp(-9 * dt)); // quick roll in / cut away
     if (Math.abs(this.k - target) < 0.005) this.k = target;
-    this.el.classList.toggle('on', this.k > 0.02);
+    const shown = this.k > 0.02;
+    // every time the inset comes back the ticker starts over from its first word (left alone, WebKit
+    // kept the scroll where it stopped when the inset went away)
+    this.el.classList.toggle('on', shown);
+    if (shown && !this._shown) this._restartRun(); // (once displayed: on a hidden element it may not take)
+    this._shown = shown;
     this.el.style.opacity = Math.min(1, this.k * 3).toFixed(3);
     this.mat.uniforms.uOpen.value = this.k;
     this.mat.uniforms.uTime.value = t % 100;

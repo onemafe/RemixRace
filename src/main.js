@@ -34,7 +34,7 @@ import { theme, toggleTheme, updateTheme } from './theme.js';
 import { lookUniforms } from './render/stylize.js';
 import { look, applyLook } from './render/look.js';
 import { wetUniforms, TAIL_N } from './world/RoadMaterial.js';
-import { StartButton, fitMass, cassette, TRACK_URL } from './ui/Screens.js';
+import { loading, screens } from './boot.js';
 
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const _moonCol = new THREE.Color();
@@ -106,7 +106,7 @@ const _wy = new THREE.Vector3(0, 1, 0);
 const rig = new CameraRig(camera, player, map);
 const shadows = new Shadows(renderer, scene, isMobile ? 'low' : 'high');
 const spray = new Spray(scene);
-const pinkSpray = new Spray(scene); // the pink car's wheels throw water too
+const pinkSpray = new Spray(scene, 1.4); // the pink car's wheels throw water too
 const exhaust = new Exhaust(scene);
 // fireworks launched from the rooftops all through the city: from the second bar of drop 2, every
 // 2 bars, then every bar and on beat 3 at the peak, and a finale on the last bar of the peak
@@ -176,7 +176,7 @@ function setTailReflections(tails = []) {
 let last = performance.now();
 let running = false;
 // Nothing on screen moves unless the song plays: the whole world runs on the song clock. On the start
-// screen (the scene is hidden behind it), on pause and once the song has ended, frames are skipped: the
+// screen (the scene is hidden behind it: not drawn at all), on pause and once the song has ended, frames are skipped: the
 // canvas keeps showing the last one. A resize (which clears the canvas), the theme fade and the look
 // panel still draw.
 let redraw = true;
@@ -280,6 +280,10 @@ function frame(now) {
   }
   debug?.update(t, fxState, { speed, lane: player.lane });
 
+  // nothing is drawn before the start: the start screen covers the canvas, and a first frame drawn
+  // behind it compiled every shader at once, blocking the page for seconds while it loaded (the
+  // warm-up compiles them in parallel instead)
+  if (!running) return;
   composer.render();
   news.render([rain.lines]); // live TV inset while we're in the helicopter's spotlight (after the main frame)
 }
@@ -324,48 +328,29 @@ addEventListener('keydown', (e) => {
 });
 showTheme();
 const startBtn = document.getElementById('startBtn');
-const startUi = new StartButton(startBtn); // the loading bar in the start patch (ui/Screens.js)
 
-// ---------- screens: start, pause, end card (ui/Screens.js) ----------
+// ---------- screens: start, pause, end card (drawn by boot.js, ui/Screens.js) ----------
 const pauseEl = document.getElementById('pause');
-const endEl = document.getElementById('endcard');
 const pauseBtn = document.getElementById('pauseBtn');
 let pauseBtnHidden = true;
-document.querySelectorAll('.tape').forEach((el, i) => (el.innerHTML = cassette(i, `${import.meta.env.BASE_URL}cover.webp`)));
-for (const a of document.querySelectorAll('.track-link')) a.href = TRACK_URL;
-// each screen's pink mass is fitted round its text: again when the size or the font changes
-function fitScreens() {
-  fitMass(startEl, 'start');
-  fitMass(pauseEl, 'pause');
-  fitMass(endEl, 'end');
-}
-fitScreens();
-document.fonts?.ready.then(fitScreens);
-let fitTimer = 0;
-const refitScreens = () => (clearTimeout(fitTimer), (fitTimer = setTimeout(fitScreens, 150)));
-addEventListener('resize', refitScreens);
-addEventListener('orientationchange', refitScreens);
+// the upright end shot puts the two cars in the middle of the strip the end card leaves free below its
+// pink mass (camera/CameraRig.js; the dithered edge reaches a little past the mass's outline)
+screens.onFit = () => {
+  if (screens.endBottom !== null) rig.endCarsY = THREE.MathUtils.clamp(screens.endBottom / innerHeight + 0.02, 0.35, 0.8);
+};
+screens.onFit();
 
 // ---------- preload ----------
 // The start button waits for everything: both audio layers (downloaded + decoded), every GLB (all model
 // loads go through THREE.DefaultLoadingManager and were started synchronously above), then a warm-up
 // that compiles every shader and uploads every texture, so nothing stalls the first time it shows up.
-const prog = { audio: 0, models: 0 };
-let audioDone = false;
-const showProgress = () => {
-  if (audioDone) return; // past the download: the label says "подготовка"
-  const p = 0.9 * prog.audio + 0.1 * prog.models;
-  startUi.set(0.95 * p, `загрузка ${Math.round(p * 100)}%`);
-};
+// The bar (ui/Loading.js) counts the bytes as they arrive and each of these steps as it is done.
 const modelsLoaded = new Promise((resolve) => {
   const m = THREE.DefaultLoadingManager;
   // onLoad fires right after the last loader callback; promise-based consumers (e.g. parked cars) attach
   // their meshes a microtask later, hence the extra macrotask
-  m.onLoad = () => setTimeout(resolve, 0);
-  m.onProgress = (url, n, total) => {
-    prog.models = total ? n / total : 1;
-    showProgress();
-  };
+  m.onLoad = () => (loading.settle('models/'), setTimeout(resolve, 0));
+  m.onProgress = (url) => loading.done(url); // (counts in full even where the bytes couldn't be streamed)
   m.onError = (url) => console.warn('preload failed:', url);
   if (m.itemsTotal === 0) resolve(); // nothing pending (should not happen)
 });
@@ -417,10 +402,15 @@ async function warmUp() {
       for (const u of Object.values(m.uniforms ?? {})) if (u?.value?.isTexture) textures.add(u.value);
     }
   });
+  // progress: the textures, then each setup compiled, then each drawn once
+  const steps = 1 + 2 * setups.length;
+  let done = 0;
+  const tick = () => loading.step('warm', ++done / steps);
   for (const t of textures) renderer.initTexture(t);
+  tick();
 
   // 1) compile in parallel where the driver supports it (keeps the page responsive)
-  await Promise.all(setups.map((g) => withSetup(g, () => renderer.compileAsync(scene, camera))));
+  await Promise.all(setups.map((g) => withSetup(g, () => renderer.compileAsync(scene, camera)).then(tick)));
   // 2) one real frame per setup catches what compile() doesn't (shadow-map depth shaders etc.); a
   //    frame apart so the loading label keeps painting
   for (const g of setups) {
@@ -429,17 +419,17 @@ async function warmUp() {
       renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, camera);
     });
+    tick();
   }
 }
 
 // The warm-up only needs the models, so it runs while the music (most of the download) is still coming
 // in: on a phone network the shader compile is hidden behind the download instead of following it.
-const audioLoaded = conductor
-  .load((p) => ((prog.audio = p), showProgress()))
-  .then(() => {
-    audioDone = true;
-    startUi.set(0.97, 'подготовка'); // (if the warm-up is still going)
-  });
+const audioLoaded = conductor.load().then(() => {
+  loading.done(conductor.urls.mix);
+  loading.done(conductor.urls.bass);
+  loading.step('audio', 1); // downloaded and decoded
+});
 const warmedUp = modelsLoaded.then(async () => {
   await new Promise((r) => requestAnimationFrame(r)); // let the label paint
   try {
@@ -449,9 +439,9 @@ const warmedUp = modelsLoaded.then(async () => {
   }
 });
 Promise.all([audioLoaded, warmedUp])
-  .then(() => startUi.ready())
+  .then(() => loading.ready())
   .catch((err) => {
-    startUi.set(0, 'ошибка загрузки трека');
+    loading.fail('ошибка загрузки трека');
     console.error(err);
   });
 
@@ -459,27 +449,34 @@ Promise.all([audioLoaded, warmedUp])
 // app switched or the tab hidden (some phones keep web audio playing in the background, and the song
 // clock drives everything, so the ride would carry on unseen). The music and the song clock stop and
 // the pause card waits for "Продолжить" (a tap or a key: iOS only resumes audio from a gesture).
-function openPause() {
-  if (!running || conductor.ended || !pauseEl.classList.contains('gone')) return;
-  conductor.pause();
-  pauseEl.classList.remove('gone');
+// The card shows and goes at once (style.css: no fade, painted up front); inert while it's away.
+const showPause = (on) => {
+  pauseEl.classList.toggle('gone', !on);
+  pauseEl.inert = !on;
+};
+// hard: the page went to the background, the audio context is put to sleep too (Conductor.pause)
+function openPause(hard = false) {
+  if (!running || conductor.ended) return;
+  if (pauseEl.classList.contains('gone')) showPause(true);
+  else if (!hard) return;
+  conductor.pause(hard);
 }
 function closePause() {
   if (pauseEl.classList.contains('gone')) return;
+  showPause(false);
   conductor.resume();
-  pauseEl.classList.add('gone');
   document.activeElement?.blur?.();
 }
 // "Заново" / "Ещё раз": back to the start of the song (everything follows the song clock)
 async function restart() {
   conductor.unlock(); // inside the tap
   conductor.resume();
-  pauseEl.classList.add('gone');
+  showPause(false);
   document.activeElement?.blur?.();
   await conductor.start(0);
 }
-document.addEventListener('visibilitychange', () => document.hidden && openPause());
-addEventListener('pagehide', openPause);
+document.addEventListener('visibilitychange', () => document.hidden && openPause(true));
+addEventListener('pagehide', () => openPause(true));
 pauseBtn.addEventListener('click', () => (pauseBtn.blur(), openPause()));
 document.getElementById('resumeBtn').addEventListener('click', closePause);
 document.getElementById('restartBtn').addEventListener('click', restart);

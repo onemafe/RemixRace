@@ -53,6 +53,7 @@ export class Conductor {
     this.startOffset = 0;
     this.playing = false;
     this.ended = false;
+    this._paused = false;
     this._last = 0;
   }
 
@@ -158,7 +159,10 @@ export class Conductor {
   }
 
   async start(at = 0) {
+    this._paused = false;
+    this._pauseToken = (this._pauseToken ?? 0) + 1; // (cancels a pause still fading out)
     if (this.ctx.state !== 'running') await this.ctx.resume();
+    this._rampMaster(HEADROOM); // (down after a pause)
     this._stopSources();
     at = Math.max(0, Math.min(at, this.duration - 0.05));
     const when = this.ctx.currentTime + 0.03; // both layers start on the exact same sample
@@ -190,25 +194,32 @@ export class Conductor {
   }
 
   // Pause (the pause menu, or the page went to the background: screen locked, another app): stop the
-  // music, and with it the song clock, so the ride doesn't run on unseen. The volume eases out first
-  // (no click), then the context is suspended. The silent unlock element stops too (no media session).
-  async pause() {
-    this._unlockEl?.pause();
-    if (!this.ctx || this.ctx.state !== 'running') return;
+  // music, and with it the song clock, so the ride doesn't run on unseen. The clock freezes at once; the
+  // volume eases out (no click) and then the sources are stopped. The context keeps running, so going
+  // on is instant (resuming a suspended context takes a noticeable moment on phones). Only when the
+  // page is hidden (hard) is it suspended as well, and the silent unlock element stops (no media session).
+  async pause(hard = false) {
+    if (hard) this._unlockEl?.pause();
+    if (!this.ctx) return;
+    if (!this._paused) {
+      this.time; // (freezes the clock at this moment: _last)
+      this._paused = true;
+      if (this.ctx.state === 'running') this._rampMaster(0);
+    }
     const token = (this._pauseToken = (this._pauseToken ?? 0) + 1);
-    this._rampMaster(0);
     await new Promise((r) => setTimeout(r, PAUSE_FADE * 1000 + 20));
     if (token !== this._pauseToken) return; // resumed during the fade
-    if (this.ctx.state === 'running') await this.ctx.suspend();
+    this._stopSources(true);
+    if (hard && this.ctx.state === 'running') await this.ctx.suspend();
   }
 
-  // back from pause(): call inside a tap (iOS only resumes audio from a gesture). The volume eases in.
+  // back from pause(): call inside a tap (iOS only resumes audio from a gesture). The music starts again
+  // where the clock stopped; the volume eases in.
   resume() {
-    this._pauseToken = (this._pauseToken ?? 0) + 1;
+    if (!this._paused) return;
     this._unlockEl?.play().catch(() => {});
     if (!this.ctx) return;
-    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
-    this._rampMaster(HEADROOM);
+    this.start(this._last);
   }
 
   _rampMaster(to) {
@@ -225,7 +236,7 @@ export class Conductor {
   }
 
   get paused() {
-    return !this.ctx || this.ctx.state !== 'running';
+    return !this.ctx || this._paused || this.ctx.state !== 'running';
   }
 
   // Context time of the sample currently reaching the speakers.
@@ -280,10 +291,13 @@ export class Conductor {
     this.bassGain.gain.setTargetAtTime(level, this.ctx.currentTime, 0.05);
   }
 
-  _stopSources() {
+  // keepClock: the sources stop but the song stays where it is (pause): sources keeps its length, so
+  // time keeps answering (it returns the frozen _last while paused)
+  _stopSources(keepClock = false) {
     const old = this.sources;
-    this.sources = [];
+    this.sources = keepClock ? old.map(() => null) : [];
     for (const s of old) {
+      if (!s) continue;
       try {
         s.stop();
       } catch {

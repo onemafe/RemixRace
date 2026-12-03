@@ -72,6 +72,9 @@ export class CameraRig {
     this._orbit = new THREE.Vector3();
     this._car = new THREE.Vector3();
     this._d = new THREE.Vector3();
+    // upright end shot: where the cars stand, as a fraction of the half-height below the frame's centre
+    // (main.js: the middle of the strip left free under the end card)
+    this.endCarsY = 0.62;
   }
 
   // how much the chase camera follows the car sideways: more while manoeuvring in the lots
@@ -169,23 +172,38 @@ export class CameraRig {
       // straight ahead (rising over the diner's roof, its pier running out to sea on the right) and
       // the sunrise. It lifts its aim from the cars to the foot of the wheel, so the two cars sit in
       // the lower third and the wheel fills the top half, a touch right of centre (Pier.js: x 22).
+      // (upright: the end card covers the top two thirds, so the crane stays much closer and, as the
+      // card comes in, tips its aim up until the cars stand in the free strip under it: see below)
       this._pos.x += (p.x + pair - this._pos.x) * c;
-      this._look.x += (p.x + pair + 2 - this._look.x) * c;
-      // (upright: further back, so the cars and the whole wheel still fit)
-      this._pos.y += c * (9 + 4 * n);
-      this._pos.z += c * (30 + 25 * n);
+      this._look.x += (p.x + pair + 2 * (1 - n) - this._look.x) * c;
+      this._pos.y += c * (9 - 2 * n);
+      this._pos.z += c * (30 - 14 * n);
       this._look.y = THREE.MathUtils.lerp(this._look.y, 9, c);
       this._look.z = THREE.MathUtils.lerp(this._look.z, -85, c);
       fov = THREE.MathUtils.lerp(fov, 50, c);
+      const card = ss(stop + END_TRUCK[0], stop + END_TRUCK[1], beat);
       // landscape: truck left with the end card (the camera keeps its direction; the cars, near,
       // move across the frame much more than the wheel far behind them)
-      const side = ss(stop + END_TRUCK[0], stop + END_TRUCK[1], beat) * (1 - n);
+      const side = card * (1 - n);
       if (side > 0) {
         const depth = this._car.set(p.x + pair, 0.9, 0).distanceTo(this._pos);
         const half = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * Math.min(cam.aspect, 2.2) * depth;
         const off = END_SHIFT * half * side;
         this._pos.x -= off;
         this._look.x -= off;
+      }
+      // upright: pitch the aim so the two cars land at endCarsY below the frame's centre (NDC, set by
+      // main.js from where the end card's pink mass ends), straight at them sideways
+      const up = card * n;
+      if (up > 0) {
+        const tanV = Math.tan(THREE.MathUtils.degToRad(this._finalFov(fov, n) / 2));
+        const d = this._d.subVectors(this._car.set(p.x + pair, 0.7, 0), this._pos);
+        const hz = Math.hypot(d.x, d.z);
+        const pitch = Math.atan2(d.y, hz) + Math.atan(this.endCarsY * tanV);
+        const L = 60;
+        const k = (Math.cos(pitch) * L) / hz;
+        this._car.set(this._pos.x + d.x * k, this._pos.y + Math.sin(pitch) * L, this._pos.z + d.z * k);
+        this._look.lerp(this._car, up);
       }
     }
 
@@ -199,7 +217,12 @@ export class CameraRig {
     this._look.y += elev.rel(this._look.z, this._look.x);
     cam.position.copy(this._pos);
     cam.lookAt(this._look);
-    cam.fov = n > 0 ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * mix([1, PORTRAIT_LENS], n))) : fov;
+    cam.fov = this._finalFov(fov, n);
     cam.updateProjectionMatrix();
+  }
+
+  // the lens of a shot, widened for an upright screen
+  _finalFov(fov, n) {
+    return n > 0 ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * mix([1, PORTRAIT_LENS], n))) : fov;
   }
 }

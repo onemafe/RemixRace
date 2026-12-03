@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { LANES, LANE_W, ROAD_HALF, laneX } from '../world/World.js';
 import { PARK_X } from '../world/Factories.js';
 import { KICK_IN } from '../core/TrackMap.js';
+import { SHOT } from '../traffic/PinkCompanion.js';
 
 const X_LIMIT = ROAD_HALF - 1.1;
 const KEY_SPEED = 13; // m/s lateral with keys (and touch: holding a screen half)
@@ -110,7 +111,10 @@ export class Player {
       // handing control back (also after a seek out of a parking manoeuvre): start from the road
       if (this.autopilot && Math.abs(this.target) > X_LIMIT) this.target = laneX((LANES - 1) / 2);
       this.autopilot = false;
-      const active = inp.steer !== 0;
+      // the pink car's scene (her orbit shot) is a cutscene: the keys and the screen halves do nothing,
+      // the car settles into the nearest lane and holds it
+      const cutscene = beat >= SHOT[0] && beat < SHOT[1];
+      const active = !cutscene && inp.steer !== 0;
       if (active) this.target += inp.steer * KEY_SPEED * dt;
       this.target = THREE.MathUtils.clamp(this.target, -X_LIMIT, X_LIMIT);
       if (!active) {

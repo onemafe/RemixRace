@@ -214,7 +214,10 @@ svg.defs { position: absolute; width: 0; height: 0; }
   gap: clamp(8px, 1.4vw, 16px);
   color: var(--plum);
 }
-#pause { background: rgba(5, 6, 15, 0.55); }
+/* pause: instant both ways. Painted up front like the end card (its filtered mass and cassette take a
+   moment to draw), shown and hidden by opacity alone; while hidden it is inert (main.js) */
+#pause { background: rgba(5, 6, 15, 0.55); transition: none; will-change: opacity; }
+#pause.gone { visibility: visible; }
 .tape { position: relative; width: min(21vw, 36vh, 340px); }
 .tape > svg { display: block; width: 100%; overflow: visible; }
 /* the reels: their own layers over the cassette drawing (centres at 122 / 198, 99 of 320 x 204, r 13),

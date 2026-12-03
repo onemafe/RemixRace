@@ -59,7 +59,9 @@ for cx in (-4.5, 4.5):
         cn.box("White", 0.46, 4.75, 0.46, cx, 2.85, cz, r=0.07)
         cn.box("Red", 0.5, 0.32, 0.5, cx, 1.05, cz, r=0.05)
         cn.box("White", 0.7, 0.18, 0.7, cx, 5.13, cz, r=0.05)  # capital
-cn.box("White", 13.8, 0.08, 16.8, 0, 5.25, 0)  # soffit
+# soffit: its underside 1 cm below the fascia box's (5.21). Flush, the two white faces z-fought (the
+# ceiling flickered as the camera moved)
+cn.box("White", 13.8, 0.08, 16.8, 0, 5.24, 0)  # soffit
 for dx in (-3.2, 0.0, 3.2):  # frames round the tube panels (the panels themselves glow in the game)
     for dz in (-5.0, 0.0, 5.0):
         for sx in (-1, 1):
@@ -70,7 +72,7 @@ cn.box("White", 14.0, 0.11, 17.0, 0, 5.265, 0, r=0.02)  # fascia: white / red / 
 cn.box("Red", 14.02, 0.26, 17.02, 0, 5.45, 0, r=0.02)
 cn.box("White", 14.0, 0.28, 17.0, 0, 5.72, 0, r=0.02)
 cn.box("White", 14.06, 0.05, 17.06, 0, 5.875, 0, r=0.015)
-cn.box("Dark", 13.9, 0.04, 16.9, 0, 5.88, 0)  # roof membrane
+cn.box("Dark", 13.9, 0.03, 16.9, 0, 5.905, 0)  # roof membrane, 1 cm proud of the lip (flush, it z-fought too)
 canopy = cn.build()
 
 # ---------------------------------------------------------------- pump island (origin: island centre)

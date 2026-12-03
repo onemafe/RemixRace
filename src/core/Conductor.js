@@ -156,6 +156,7 @@ export class Conductor {
     this.startCtxTime = when;
     this.startOffset = at;
     this._last = at;
+    this._smooth = null; // (frameTime starts again from the audio clock)
     this.playing = true;
     this.ended = false;
   }
@@ -222,6 +223,29 @@ export class Conductor {
       if (ts.contextTime > 0 && age >= 0 && age < 0.1) return ts.contextTime + age;
     }
     return ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0);
+  }
+
+  // Song time for the frame drawn at `now` (the requestAnimationFrame timestamp, ms). The audio clock
+  // (time) moves in steps on iPhone: Safari has no getOutputTimestamp, and currentTime advances by
+  // whole audio buffers (~5-20 ms), so frame after frame the world moved 21, 0, 21 ms worth of road: a
+  // steady judder at any frame rate. Here the time runs on the frame clock and is pulled towards the
+  // audio clock by a small share each frame, so every frame advances by its own frame interval (plus a
+  // correction under a millisecond). Far off (a seek, a stall) it snaps to the audio clock.
+  // raw: the audio clock as it is (?clock=raw, for comparing)
+  frameTime(now, raw = false) {
+    const audio = this.time;
+    const s = this._smooth;
+    if (raw || !s || this.paused || this.ended) {
+      this._smooth = this.paused || this.ended ? null : { t: audio, now };
+      return audio;
+    }
+    let t = s.t + Math.max(0, now - s.now) / 1000;
+    const err = audio - t;
+    t = Math.abs(err) > 0.1 ? audio : t + err * 0.05;
+    t = Math.min(Math.max(t, s.t), this.duration); // never back
+    s.t = t;
+    s.now = now;
+    return t;
   }
 
   // Song time in seconds (monotonic while playing).

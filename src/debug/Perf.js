@@ -9,9 +9,12 @@
 //   ink=0       no ink outlines / crease lines (the grade pass skips its depth taps)
 //   fxaa=0      no antialiasing pass
 //   cull=0      no culling of the bent world (render/cull.js): everything drawn, as before
+//   clock=raw   the world runs on the audio clock as it is (steps of an audio buffer on iPhone), not
+//               the smoothed one (Conductor.frameTime)
 //
 // Frame time is the time between frames, so it shows the GPU as well (the frame waits for it), capped
-// by the screen's refresh rate; JS time is the game loop alone.
+// by the screen's refresh rate; JS time is the game loop alone. Clock: how far each frame's step of song
+// time is off its frame interval (mean / worst, ms): what makes the motion judder even at a steady rate.
 const q = new URLSearchParams(location.search);
 const num = (k) => (q.has(k) && q.get(k) !== '' && Number.isFinite(+q.get(k)) ? +q.get(k) : null);
 
@@ -23,6 +26,7 @@ export const perfOpts = {
   ink: num('ink') !== 0,
   fxaa: num('fxaa') !== 0,
   cull: num('cull') !== 0,
+  clock: q.get('clock') !== 'raw',
 };
 
 export class PerfHud {
@@ -35,12 +39,18 @@ export class PerfHud {
     this._last = 0;
     this._dts = [];
     this._js = [];
-    const off = Object.entries(perfOpts).filter(([k, v]) => v === false && k !== 'show').map(([k]) => `${k} off`);
+    this._jit = [];
+    this._prev = null; // { raf, song } of the last frame (null after a pause)
+    const off = Object.entries(perfOpts).filter(([k, v]) => v === false && k !== 'show').map(([k]) => (k === 'clock' ? 'clock raw' : `${k} off`));
     this._flags = off.join(' · ');
   }
 
-  // once per drawn frame: now = the frame's start (performance.now()), js = ms spent in the game loop
-  frame(now, js) {
+  // once per drawn frame: now = the frame's start (performance.now()), js = ms spent in the game loop,
+  // raf = the requestAnimationFrame timestamp, song = the song (edit) time the frame was drawn at
+  frame(now, js, raf, song) {
+    const p = this._prev;
+    if (p && Math.abs(song - p.song) < 0.25) this._jit.push(Math.abs((song - p.song) * 1000 - (raf - p.raf)));
+    this._prev = { raf, song };
     if (this._last) this._dts.push(now - this._last);
     this._last = now;
     this._js.push(js);
@@ -53,15 +63,18 @@ export class PerfHud {
     const c = this.renderer.domElement;
     this.el.textContent =
       `${(1000 / mean).toFixed(0)} fps   ${mean.toFixed(1)} ms  worst ${worst.toFixed(0)}\n` +
-      `js ${jsMean.toFixed(1)} ms   dpr ${this.renderer.getPixelRatio()}  ${c.width}x${c.height}` +
+      `js ${jsMean.toFixed(1)} ms   dpr ${this.renderer.getPixelRatio()}  ${c.width}x${c.height}\n` +
+      `clock ${(this._jit.reduce((a, b) => a + b, 0) / (this._jit.length || 1)).toFixed(1)} ms  worst ${Math.max(0, ...this._jit).toFixed(0)}` +
       (this._flags ? `\n${this._flags}` : '');
     this._t0 = now;
     dts.length = 0;
     this._js.length = 0;
+    this._jit.length = 0;
   }
 
   // idle (start screen, pause): no frames are drawn; don't count the gap as one long frame
   idle() {
     this._last = 0;
+    this._prev = null;
   }
 }

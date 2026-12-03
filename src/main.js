@@ -197,7 +197,9 @@ function frame(now) {
   }
   redraw = false;
 
-  const t = running ? map.songTime(conductor.time) : 0; // song time: the full-track clock, also in the edit
+  // song time: the full-track clock, also in the edit (smoothed onto the frame clock: Conductor.frameTime)
+  const editT = running ? conductor.frameTime(now, !perfOpts.clock) : 0;
+  const t = running ? map.songTime(editT) : 0;
   const D = map.distanceAt(t);
   const speed = map.speedAt(t);
   elev.setD(D); // bridge hump: everything (camera, lights, shaders) reads it this frame
@@ -293,7 +295,7 @@ function frame(now) {
   if (!running) return;
   composer.render();
   news.render([rain.lines]); // live TV inset while we're in the helicopter's spotlight (after the main frame)
-  perfHud?.frame(t0, performance.now() - t0);
+  perfHud?.frame(t0, performance.now() - t0, now, editT);
 }
 requestAnimationFrame(frame);
 

@@ -14,6 +14,7 @@ import { mountainGeometry } from './Mountains.js';
 import { ROAD_HALF, hash } from './road.js';
 import { cssOf, isChannel, themedCanvas } from '../theme.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeStatic } from '../render/mergeStatic.js';
 
 // Solid parts modelled in Blender (tools/blender/build_station.py -> public/models/station.glb): each
 // object is a set of meshes named <Object>_<Material>, modelled round its own origin on the ground.
@@ -607,6 +608,9 @@ export function makeGasStation(mats, PARK_X, map, roadMat = null) {
     for (const [name, dz] of VENDS) put(G[name], front - 0.45, dz);
     put(G.Ice, front - 0.5, 10.0);
     for (const [tx, ty, tz, r] of TYRES) put(G.Tyre, tx, tz, ty, r);
+    // nothing here moves: one mesh per material (~140 meshes -> a few dozen draw calls). Left alone:
+    // the cars (their GLB arrives on its own) and the exit lamps (roadside.glb swaps their parts)
+    mergeStatic(st, [sedan, van, truck, ...exitLamps]);
   });
 
   // ------------------------------------------------------------------ update

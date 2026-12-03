@@ -14,7 +14,7 @@ import { bendMaterial } from '../render/bend.js';
 import { loadParts, partOf, radialTexture } from './Factories.js';
 import { hash, AHEAD } from './road.js';
 import { SPAN, PHASE, SIDES, SLOTS } from './PowerLines.js';
-import { makeGull } from './EndLot.js';
+import { GullFlock } from './GullFlock.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const MAX_BIRDS = 160;
@@ -113,14 +113,9 @@ export class Birds {
 
     // ---- gulls (pooled): dark silhouettes, unlit like the end lot's
     const gullMat = bendMaterial(new THREE.MeshBasicMaterial({ color: 0x3a2e3a }));
-    this.gulls = [];
-    for (let k = 0; k < 48; k++) {
-      const g = makeGull(gullMat);
-      g.visible = false;
-      g.traverse((o) => (o.frustumCulled = false));
-      scene.add(g);
-      this.gulls.push(g);
-    }
+    // instanced: one draw call per part for all of them (5 meshes per bird before)
+    this.gulls = new GullFlock(gullMat, 48);
+    scene.add(this.gulls.group);
     // where flocks circle: x = distance from the road (sides: -1 left, 1 right), y = height
     const zone = (id, sides, x, y) => ({ b: world.biomes.byId(id), sides, x, y });
     this.gullZones = [
@@ -282,25 +277,20 @@ export class Birds {
       const cx = side * (x0 + hash(i, 761) * (x1 - x0));
       const cy = zn.y[0] + hash(i, 762) * (zn.y[1] - zn.y[0]);
       const count = 3 + Math.floor(hash(i, 763) * 4);
-      for (let j = 0; j < count && n < this.gulls.length; j++) {
+      for (let j = 0; j < count && n < this.gulls.max; j++) {
         const h = (q) => hash(i * 8 + j, q);
-        const g = this.gulls[n++];
         const r = 6 + h(764) * 14;
         const w = (0.2 + h(765) * 0.18) * (h(766) < 0.5 ? -1 : 1);
         const ph = h(767) * 6.28;
         const a = t * w + ph;
-        g.position.set(cx + Math.cos(a) * r, cy + Math.sin(t * 0.4 + ph) * 1.5 + h(768) * 4, D - sc + Math.sin(a) * r * 0.7);
         const dx = -Math.sin(a) * w;
         const dz = Math.cos(a) * w * 0.7;
-        g.rotation.set(0, Math.atan2(-dx, -dz), 0);
-        g.rotateZ((w > 0 ? -1 : 1) * 0.3);
         const flapping = Math.sin(t * 0.7 + ph * 3) > 0.1;
         const f = flapping ? Math.sin(t * 9 + ph) * 0.55 : 0.12;
-        for (const wg of g.userData.wings) wg.rotation.z = wg.userData.side * f;
-        g.visible = true;
+        this.gulls.set(n++, cx + Math.cos(a) * r, cy + Math.sin(t * 0.4 + ph) * 1.5 + h(768) * 4, D - sc + Math.sin(a) * r * 0.7, Math.atan2(-dx, -dz), (w > 0 ? -1 : 1) * 0.3, f);
       }
     }
-    for (; n < this.gulls.length; n++) this.gulls[n].visible = false;
+    this.gulls.setCount(n);
   }
 
   // ---------------------------------------------------------------- fireflies

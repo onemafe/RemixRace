@@ -159,18 +159,24 @@ export class NewsCam {
   }
 
   // for the loading warm-up (main.js): the inset's shader and its render target made ready before the
-  // run instead of when the inset first comes up; nothing is drawn
-  warmUp() {
-    if (!this.on) return Promise.resolve();
+  // run instead of when the inset first comes up. Compiled, then drawn once (a program's first use
+  // still sets up its uniforms): onto the canvas, which the start screen covers until the run.
+  async warmUp() {
+    if (!this.on) return;
     const r = this.renderer;
     const prev = r.getRenderTarget();
     r.initRenderTarget(this.rt);
     r.setRenderTarget(null); // as in render(): the quad goes to the screen
+    let compiled;
     try {
-      return r.compileAsync(this.quadScene, this.quadCam);
+      compiled = r.compileAsync(this.quadScene, this.quadCam);
     } finally {
       r.setRenderTarget(prev);
     }
+    await compiled;
+    r.setRenderTarget(null);
+    r.render(this.quadScene, this.quadCam);
+    r.setRenderTarget(prev);
   }
 
   // after the main frame: refresh the feed now and then, draw the inset every frame

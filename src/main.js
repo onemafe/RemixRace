@@ -436,6 +436,9 @@ async function warmUp() {
   //    hitch mid-song). One pass through the composer with every draw turned into compileAsync: each
   //    pass sets its own target and defines as in game, so the programs are the very ones the game
   //    will use, built in parallel, and nothing is drawn (the scene itself was done above).
+  //    Then one real frame of the chain: a program's first use still looks up its uniforms and sets
+  //    up its vertex arrays, which was most of the first frame's time after the start (~70 ms at
+  //    phone CPU speed). It goes onto the canvas, which the start screen covers until the run.
   const ready = [news.warmUp()];
   const draw = renderer.render;
   renderer.render = (s, c) => {
@@ -447,6 +450,9 @@ async function warmUp() {
     renderer.render = draw;
   }
   await Promise.all(ready);
+  await new Promise((r) => requestAnimationFrame(r)); // (the loading label keeps painting)
+  renderer.shadowMap.needsUpdate = true;
+  composer.render();
   tick();
 }
 

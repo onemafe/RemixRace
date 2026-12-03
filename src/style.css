@@ -156,7 +156,12 @@ svg.defs { position: absolute; width: 0; height: 0; }
 }
 .screen.gone { opacity: 0; visibility: hidden; pointer-events: none; }
 .screen .mass { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.rag { filter: url(#rag); }
+/* The filters are baked into bitmaps (src/ui/bake.js): live SVG filters run on the CPU in Safari, over
+   the whole area, each time a screen shows or fades. Until a bake is ready the plain shape shows. */
+/* torn type: the baked canvas over the element, whose own text turns transparent */
+.rag { position: relative; }
+.rag.baked { color: transparent; }
+.rag > canvas.rag-art { position: absolute; pointer-events: none; }
 /* a torn paper patch behind the element: only the edges are rough, the text stays crisp */
 .patch { position: relative; z-index: 0; isolation: isolate; }
 .patch::before {
@@ -165,10 +170,10 @@ svg.defs { position: absolute; width: 0; height: 0; }
   inset: 0;
   z-index: -1;
   background: var(--pc, #fff);
-  filter: url(#ragS);
   clip-path: polygon(1% 10%, 28% 2%, 61% 7%, 99% 0, 96% 52%, 100% 97%, 57% 92%, 22% 100%, 0 90%, 3% 46%);
 }
 .patch.alt::before { clip-path: polygon(0 4%, 40% 9%, 72% 0, 100% 8%, 98% 60%, 95% 100%, 48% 94%, 8% 98%, 2% 62%, 4% 30%); }
+.patch.baked::before { background: var(--patch) 0 0 / 100% 100% no-repeat; clip-path: none; }
 
 /* start: the title on the pink mass, the start patch on the dark; the night behind it all */
 #start { background: radial-gradient(ellipse at 40% 45%, #141238, #05060f 75%); }
@@ -195,6 +200,7 @@ svg.defs { position: absolute; width: 0; height: 0; }
   cursor: default;
 }
 .go svg { display: block; width: 100%; overflow: visible; transition: transform 0.15s; }
+.go canvas.full { position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 26 / 9; transition: opacity 0.4s, transform 0.15s; }
 .go .lab { display: block; margin-top: 8px; font-weight: 500; font-size: clamp(11px, 1.2vw, 14px); letter-spacing: 0.14em; text-transform: uppercase; text-align: left; }
 .go .word {
   position: absolute;
@@ -213,7 +219,7 @@ svg.defs { position: absolute; width: 0; height: 0; }
 .go.ready { cursor: pointer; }
 .go.ready .full, .go.ready .word { opacity: 1; }
 .go.ready .dev, .go.ready .lab { visibility: hidden; }
-.go.ready:hover svg { transform: translate(2px, -2px); }
+.go.ready:hover svg, .go.ready:hover canvas.full { transform: translate(2px, -2px); }
 .go:focus-visible { outline: 2px solid #fff; outline-offset: 6px; }
 
 /* pause and the end card: one layout. A column on one centre axis, the pink mass fitted round it */
@@ -233,7 +239,9 @@ svg.defs { position: absolute; width: 0; height: 0; }
 #pause { background: rgba(5, 6, 15, 0.55); transition: none; will-change: opacity; }
 #pause.gone { visibility: visible; }
 .tape { position: relative; width: min(21vw, 36vh, 340px); }
-.tape > svg { display: block; width: 100%; overflow: visible; }
+.tape > svg { position: relative; display: block; width: 100%; overflow: visible; }
+/* the baked drawing: the 320 x 204 cassette plus 6 units round it (src/ui/Screens.js bakeCassette) */
+.tape > canvas.tape-art { position: absolute; left: -1.875%; top: -2.941%; width: 103.75%; height: 105.882%; }
 /* the reels: their own layers over the cassette drawing (centres at 122 / 198, 99 of 320 x 204, r 13),
    so turning them is a compositor rotation, with no repaint of the filtered drawing under them */
 .reel { position: absolute; top: 42.16%; width: 8.125%; aspect-ratio: 1; will-change: transform; animation: reel 2.4s linear infinite; }

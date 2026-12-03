@@ -5,10 +5,13 @@
 //   - torn, grainy patches for buttons and stickers (#ragS on a pseudo-element: the text stays crisp)
 //   - flat white drops like the one on the cover
 //   - the loading bar: white grain that develops left to right inside the start patch (#grainDev)
+//   (all but the loading grain baked into bitmaps once: ui/bake.js)
 // Screens (index.html): #start (title + start patch), #pause (cassette with the reels stopped,
 // "пауза", buttons) and #endcard (the same card without the heading, reels turning; faded in by the
 // ending, fx/Cinema.js). The pink mass is drawn round whatever the text block measures, so it is
 // always centred on it (refit on resize).
+// Every filtered drawing is baked into a bitmap (ui/bake.js): the filters run once, not on each show.
+import { bakeCanvas, density } from './bake.js';
 export const TRACK_URL =
   'https://music.yandex.ru/album/32639089?utm_source=bandlink&utm_medium=%D0%9F%D0%B0%D0%B9%D1%82%D0%B0%2C+FMSAO&utm_campaign=%D0%9D%D0%B0+%D0%BB%D0%BE%D0%B1%D0%BE%D0%B2%D0%BE%D0%BC+%D1%81%D1%82%D0%B5%D0%BA%D0%BB%D0%B5+%28feat.+Ophanim+Dione%29+%5BOphanim+Dione+Remix%5D';
 
@@ -77,9 +80,9 @@ const EXTRA = {
 // and large enough that the dithered edge stays outside the text, plus the corner mass and the drops.
 // Returns where the main mass ends at the bottom (px from the top), or null.
 export function fitMass(screen, kind) {
-  const svg = screen.querySelector('.mass');
+  const canvas = screen.querySelector('.mass');
   const box = screen.querySelector('.tblock, .col');
-  if (!svg || !box) return null;
+  if (!canvas || !box) return null;
   const W = innerWidth;
   const H = innerHeight;
   const ex = EXTRA[kind][H > W ? 'p' : 'l'];
@@ -101,22 +104,22 @@ export function fitMass(screen, kind) {
   // an ellipse through the corners of the block (x sqrt 2), plus room for the dithered edge
   const masses = [[(l + r) / 2, (t + b) / 2, ((r - l) / 2) * 1.42 + pad, ((b - t) / 2) * 1.42 + pad]];
   if (ex.corner) masses.push([ex.corner[0] * W, ex.corner[1] * H, ex.corner[2] * W, ex.corner[3] * H]);
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.innerHTML =
+  const content =
     `<g filter="url(#dither)">${masses.map(([x, y, rx, ry]) => `<path d="${blob(x, y, rx, ry)}"/>`).join('')}</g>` +
     `<g filter="url(#ragS)">${ex.drops
       .map(([x, y, s], i) => `<path d="${DROP}" transform="translate(${f1(x * W)} ${f1(y * H)}) scale(${f1(s * W)})" fill="${i === 1 ? '#ff99c7' : '#fff'}"/>`)
       .join('')}</g>`;
+  bakeCanvas(canvas, content, [0, 0, W, H], density(2));
   const [, cy, , ry] = masses[0];
   return cy + ry;
 }
 
 // The cassette (pause / end card): a flat white body with torn edges, the cover as its label, reels
-// that turn unless the .tape is .stopped. id keeps each copy's clip path unique. The reels are HTML
-// elements of their own over the drawing (each its own compositor layer, style.css): turning them only
-// rotates those layers, nothing under them (the filtered cassette, the pink mass) is painted again.
-export function cassette(id, coverUrl) {
-  seed = 44;
+// that turn unless the .tape is .stopped. The filtered drawing is a baked bitmap (bakeCassette), the
+// label's type stays live SVG on top (an SVG image has no access to the page's web font). The reels are
+// HTML elements of their own over it (each its own compositor layer, style.css): turning them only
+// rotates those layers, nothing under them is painted again.
+export function cassette() {
   const teeth = (cx) =>
     Array.from({ length: 6 }, (_, i) => {
       const a = (i / 6) * Math.PI * 2;
@@ -124,16 +127,37 @@ export function cassette(id, coverUrl) {
     }).join('');
   const reel = (side) =>
     `<div class="reel ${side}"><svg viewBox="109 86 26 26"><circle cx="122" cy="99" r="13" fill="#fff"/>${teeth(122)}<circle cx="122" cy="99" r="4" fill="#2b0a22"/></svg></div>`;
-  return `<svg viewBox="0 0 320 204" aria-hidden="true">
-    <defs><clipPath id="tapeLab${id}"><rect x="24" y="20" width="272" height="114"/></clipPath></defs>
-    <g filter="url(#ragS)"><path d="${torn(4, 4, 312, 196, 18, 3)}" fill="#fff"/></g>
-    <image href="${coverUrl}" x="24" y="-60" width="272" height="272" clip-path="url(#tapeLab${id})" preserveAspectRatio="xMidYMid slice"/>
-    <g filter="url(#ragS)"><rect x="24" y="20" width="272" height="114" fill="none" stroke="#2b0a22" stroke-width="2"/></g>
+  return `<canvas class="tape-art" aria-hidden="true"></canvas><svg viewBox="0 0 320 204" aria-hidden="true">
     <text x="36" y="46" font-family="Rubik, sans-serif" font-weight="700" font-size="17" fill="#2b0a22">На лобовом стекле</text>
+  </svg>${reel('l')}${reel('r')}`;
+}
+
+// the cover as a data URL: an SVG image can't load anything from outside itself
+let coverData = null;
+const coverDataUrl = (url) =>
+  (coverData ??= fetch(url)
+    .then((r) => r.blob())
+    .then((b) => new Promise((ok) => {
+      const fr = new FileReader();
+      fr.onload = () => ok(fr.result);
+      fr.readAsDataURL(b);
+    })));
+
+// bake the cassette drawing of a .tape (filled by cassette()) into its canvas. The bitmap covers the
+// 320 x 204 drawing plus a margin for the torn edges (style.css places it), at 3 px per unit (sharp at
+// the largest the tape is shown).
+export async function bakeCassette(tape, coverUrl) {
+  seed = 44;
+  const body = torn(4, 4, 312, 196, 18, 3);
+  const cover = await coverDataUrl(coverUrl).catch(() => '');
+  const content = `<defs><clipPath id="tapeLab"><rect x="24" y="20" width="272" height="114"/></clipPath></defs>
+    <g filter="url(#ragS)"><path d="${body}" fill="#fff"/></g>
+    ${cover ? `<image href="${cover}" xlink:href="${cover}" x="24" y="-60" width="272" height="272" clip-path="url(#tapeLab)" preserveAspectRatio="xMidYMid slice"/>` : ''}
+    <g filter="url(#ragS)"><rect x="24" y="20" width="272" height="114" fill="none" stroke="#2b0a22" stroke-width="2"/></g>
     <g filter="url(#ragS)"><rect x="92" y="76" width="136" height="46" fill="#2b0a22"/></g>
     <g filter="url(#ragS)"><path d="M72 200 L84 154 L236 154 L248 200 Z" fill="#ff99c7"/></g>
-    <circle cx="112" cy="180" r="5" fill="#2b0a22"/><circle cx="208" cy="180" r="5" fill="#2b0a22"/>
-  </svg>${reel('l')}${reel('r')}`;
+    <circle cx="112" cy="180" r="5" fill="#2b0a22"/><circle cx="208" cy="180" r="5" fill="#2b0a22"/>`;
+  return bakeCanvas(tape.querySelector('canvas.tape-art'), content, [-6, -6, 332, 216], 3);
 }
 
 // The start patch: a dashed torn outline that fills with white grain left to right as things load,
@@ -149,9 +173,10 @@ export class StartButton {
         <defs><linearGradient id="loadG" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset="0" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
         <path d="${d}" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.5" stroke-dasharray="3 5"/>
         <path class="dev" d="${d}" fill="url(#loadG)" filter="url(#grainDev)"/>
-        <g filter="url(#ragS)"><path class="full" d="${d}" fill="#fff"/></g>
-      </svg>`,
+      </svg><canvas class="full" aria-hidden="true"></canvas>`,
     );
+    // the ready patch (torn, white) is baked; the loading grain stays live (it only runs while loading)
+    bakeCanvas(btn.querySelector('canvas.full'), `<g filter="url(#ragS)"><path d="${d}" fill="#fff"/></g>`, [0, 0, 260, 90], 4);
     this.stops = btn.querySelectorAll('stop');
     this.lab = btn.querySelector('.lab');
     this.set(0, 'загрузка 0%');

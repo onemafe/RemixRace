@@ -2,7 +2,8 @@
 // the start patch with the loading bar), and the pause and end cards with it. Only then is the game
 // itself loaded (./main.js: three.js and the whole world, most of the code), and it downloads the
 // models and the music. The bar shows all of that as it happens (ui/Loading.js).
-import { StartButton, fitMass, cassette, TRACK_URL } from './ui/Screens.js';
+import { StartButton, fitMass, cassette, bakeCassette, TRACK_URL } from './ui/Screens.js';
+import { watchPatches, bakeRag } from './ui/bake.js';
 import { Loading } from './ui/Loading.js';
 import sizes from 'virtual:asset-sizes';
 
@@ -20,7 +21,15 @@ loading.expect([...Object.keys(sizes).filter((p) => p.startsWith('models/')), `$
 loading.watchFetch();
 
 // ---------- screens: start, pause, end card (ui/Screens.js) ----------
-document.querySelectorAll('.tape').forEach((el, i) => (el.innerHTML = cassette(i, `${import.meta.env.BASE_URL}cover.webp`)));
+const coverUrl = `${import.meta.env.BASE_URL}cover.webp`;
+const tapes = [...document.querySelectorAll('.tape')];
+tapes.forEach((el) => {
+  el.innerHTML = cassette();
+  bakeCassette(el, coverUrl);
+});
+// the torn patches (buttons, stickers, the pause button) and the torn type, baked (ui/bake.js)
+watchPatches();
+const ragEls = [...document.querySelectorAll('.rag')];
 for (const a of document.querySelectorAll('.track-link')) a.href = TRACK_URL;
 // each screen's pink mass is fitted round its text: again when the size or the font changes.
 // endBottom: where the end card's mass ends (px from the top; the end shot frames the cars under it)
@@ -29,6 +38,7 @@ function fitScreens() {
   fitMass(startEl, 'start');
   fitMass(pauseEl, 'pause');
   screens.endBottom = fitMass(endEl, 'end');
+  ragEls.forEach(bakeRag); // (waits for the fonts itself)
   screens.onFit?.();
 }
 fitScreens();

@@ -12,7 +12,8 @@
 <body>
   <div id="app"></div>
 
-  <!-- the menus' look (src/ui/Screens.js): grain and torn edges after the cover -->
+  <!-- the menus' look (src/ui/Screens.js): grain and torn edges after the cover. Baked into bitmaps
+       once (src/ui/bake.js), not applied live: Safari runs live SVG filters on the CPU -->
   <svg class="defs" width="0" height="0" aria-hidden="true">
     <defs>
       <!-- roughened edges with a few speckle holes -->
@@ -74,7 +75,7 @@
   <button id="pauseBtn" class="patch hidden" aria-label="Пауза"><span></span></button>
 
   <div id="endcard" class="screen card">
-    <svg class="mass" aria-hidden="true"></svg>
+    <canvas class="mass" aria-hidden="true"></canvas>
     <div class="col">
       <div class="tape"></div>
       <div class="sub">Payta &amp; FMSAO<br />Ophanim &amp; Dione Outsider House Remix</div>
@@ -86,7 +87,7 @@
   </div>
 
   <div id="pause" class="screen card gone" inert>
-    <svg class="mass" aria-hidden="true"></svg>
+    <canvas class="mass" aria-hidden="true"></canvas>
     <div class="col">
       <div class="tape stopped"></div>
       <div class="head rag">пауза</div>
@@ -101,7 +102,7 @@
   </div>
 
   <div id="start" class="screen">
-    <svg class="mass" aria-hidden="true"></svg>
+    <canvas class="mass" aria-hidden="true"></canvas>
     <div class="tblock">
       <div class="artist">Payta &amp; FMSAO</div>
       <div class="title rag">На лобовом<br />стекле</div>

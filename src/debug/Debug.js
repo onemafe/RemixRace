@@ -1,6 +1,6 @@
 // Prototype-only debug HUD + transport keys, to check sync by ear.
 //   H        show/hide HUD
-//   Space    pause / resume
+//   (Space / Esc: the game's own pause menu, main.js)
 //   [ / ]    seek -4 / +4 bars   (Shift: 16 bars)
 //   1..7     jump to section start
 //   M        simulate hitting a car (penalty: muffled music + desaturation)
@@ -24,9 +24,6 @@ export class Debug {
       if (e.code === 'KeyH') {
         this.visible = !this.visible;
         el.classList.toggle('hidden', !this.visible);
-      } else if (e.code === 'Space') {
-        c.togglePause();
-        e.preventDefault();
       } else if (e.code === 'BracketRight') {
         c.seek(this.map.audioTime(this._snap(t, bars)));
       } else if (e.code === 'BracketLeft') {
@@ -66,6 +63,6 @@ export class Debug {
       `bar ${String(bar).padStart(3)}  ${dots}\n` +
       `section  ${sec.index + 1}:${sec.id}\n` +
       `speed ${(extra.speed * 3.6).toFixed(0)} km/h   lane ${extra.lane + 1}\n` +
-      `[ ] seek · 1-7 sections · Space pause · M hit · H hide`;
+      `[ ] seek · 1-7 sections · M hit · H hide`;
   }
 }

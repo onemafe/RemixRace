@@ -34,6 +34,7 @@ import { theme, toggleTheme, updateTheme } from './theme.js';
 import { lookUniforms } from './render/stylize.js';
 import { look, applyLook } from './render/look.js';
 import { wetUniforms, TAIL_N } from './world/RoadMaterial.js';
+import { StartButton, fitMass, cassette, TRACK_URL } from './ui/Screens.js';
 
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const _moonCol = new THREE.Color();
@@ -63,7 +64,7 @@ const grade = createGradePass({ composer, camera });
 grade.uniforms.uFilm.value = new URLSearchParams(location.search).get('look') === 'off' ? 0 : 1;
 composer.addPass(grade);
 // every knob of the look: render/look.js; L (or ?tune): sliders, saved in localStorage
-new LookPanel();
+const lookPanel = new LookPanel();
 composer.addPass(new OutputPass());
 // antialiasing, last (on the final sRGB image), on every device. Not MSAA on the composer targets: the
 // ink outlines need the scene depth as a texture, and resolving a multisampled depth into it fails on
@@ -174,12 +175,20 @@ function setTailReflections(tails = []) {
 // ---------- loop ----------
 let last = performance.now();
 let running = false;
+// Nothing on screen moves unless the song plays: the whole world runs on the song clock. On the start
+// screen (the scene is hidden behind it), on pause and once the song has ended, frames are skipped: the
+// canvas keeps showing the last one. A resize (which clears the canvas), the theme fade and the look
+// panel still draw.
+let redraw = true;
 
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
-  updateTheme(dt); // light-theme crossfade (also while paused / on the start screen)
+  const themeFading = updateTheme(dt); // light-theme crossfade (also while paused / on the start screen)
+  const idle = !running || conductor.paused || conductor.ended;
+  if (idle && !redraw && !themeFading && lookPanel.el.style.display !== 'block') return;
+  redraw = false;
 
   const t = running ? map.songTime(conductor.time) : 0; // song time: the full-track clock, also in the edit
   const D = map.distanceAt(t);
@@ -265,6 +274,9 @@ function frame(now) {
   if (running) {
     updatePenalty(conductor.paused ? 0 : dt, hits);
     cinema.update(fxState.beat, fxState.pulse, input.steer);
+    // the pause button steps aside once the end card is up
+    const hidePause = cinema.endCard > 0.05;
+    if (hidePause !== pauseBtnHidden) pauseBtn.classList.toggle('hidden', (pauseBtnHidden = hidePause));
   }
   debug?.update(t, fxState, { speed, lane: player.lane });
 
@@ -288,6 +300,7 @@ function fit() {
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
   composer.setSize(w, h);
+  redraw = true; // the resize cleared the canvas: draw it again, even when idle
 }
 function refit() {
   fit();
@@ -311,6 +324,27 @@ addEventListener('keydown', (e) => {
 });
 showTheme();
 const startBtn = document.getElementById('startBtn');
+const startUi = new StartButton(startBtn); // the loading bar in the start patch (ui/Screens.js)
+
+// ---------- screens: start, pause, end card (ui/Screens.js) ----------
+const pauseEl = document.getElementById('pause');
+const endEl = document.getElementById('endcard');
+const pauseBtn = document.getElementById('pauseBtn');
+let pauseBtnHidden = true;
+document.querySelectorAll('.tape').forEach((el, i) => (el.innerHTML = cassette(i, `${import.meta.env.BASE_URL}cover.webp`)));
+for (const a of document.querySelectorAll('.track-link')) a.href = TRACK_URL;
+// each screen's pink mass is fitted round its text: again when the size or the font changes
+function fitScreens() {
+  fitMass(startEl, 'start');
+  fitMass(pauseEl, 'pause');
+  fitMass(endEl, 'end');
+}
+fitScreens();
+document.fonts?.ready.then(fitScreens);
+let fitTimer = 0;
+const refitScreens = () => (clearTimeout(fitTimer), (fitTimer = setTimeout(fitScreens, 150)));
+addEventListener('resize', refitScreens);
+addEventListener('orientationchange', refitScreens);
 
 // ---------- preload ----------
 // The start button waits for everything: both audio layers (downloaded + decoded), every GLB (all model
@@ -319,9 +353,9 @@ const startBtn = document.getElementById('startBtn');
 const prog = { audio: 0, models: 0 };
 let audioDone = false;
 const showProgress = () => {
-  if (audioDone) return; // past the download: the label says "Подготовка…"
-  const p = Math.round((0.9 * prog.audio + 0.1 * prog.models) * 100);
-  startBtn.textContent = `Загрузка… ${p}%`;
+  if (audioDone) return; // past the download: the label says "подготовка"
+  const p = 0.9 * prog.audio + 0.1 * prog.models;
+  startUi.set(0.95 * p, `загрузка ${Math.round(p * 100)}%`);
 };
 const modelsLoaded = new Promise((resolve) => {
   const m = THREE.DefaultLoadingManager;
@@ -404,7 +438,7 @@ const audioLoaded = conductor
   .load((p) => ((prog.audio = p), showProgress()))
   .then(() => {
     audioDone = true;
-    startBtn.textContent = 'Подготовка…'; // (if the warm-up is still going)
+    startUi.set(0.97, 'подготовка'); // (if the warm-up is still going)
   });
 const warmedUp = modelsLoaded.then(async () => {
   await new Promise((r) => requestAnimationFrame(r)); // let the label paint
@@ -415,29 +449,47 @@ const warmedUp = modelsLoaded.then(async () => {
   }
 });
 Promise.all([audioLoaded, warmedUp])
-  .then(() => {
-    startBtn.disabled = false;
-    startBtn.textContent = 'Поехали';
-  })
+  .then(() => startUi.ready())
   .catch((err) => {
-    startBtn.textContent = 'Ошибка загрузки трека';
+    startUi.set(0, 'ошибка загрузки трека');
     console.error(err);
   });
 
-// Screen locked / app switched / tab hidden: pause the ride (music and song clock) and wait for a tap
-// on "Продолжить" (iOS only resumes audio from a gesture). Some phones keep web audio playing in the
-// background, and the song clock drives everything, so the ride would carry on unseen.
-const pauseEl = document.getElementById('pause');
-function pauseForBackground() {
-  if (!running || conductor.ended) return;
+// Pause: the button top left, Space / Esc on a computer, and on its own when the screen is locked, the
+// app switched or the tab hidden (some phones keep web audio playing in the background, and the song
+// clock drives everything, so the ride would carry on unseen). The music and the song clock stop and
+// the pause card waits for "Продолжить" (a tap or a key: iOS only resumes audio from a gesture).
+function openPause() {
+  if (!running || conductor.ended || !pauseEl.classList.contains('gone')) return;
   conductor.pause();
   pauseEl.classList.remove('gone');
 }
-document.addEventListener('visibilitychange', () => document.hidden && pauseForBackground());
-addEventListener('pagehide', pauseForBackground);
-document.getElementById('resumeBtn').addEventListener('click', () => {
+function closePause() {
+  if (pauseEl.classList.contains('gone')) return;
   conductor.resume();
   pauseEl.classList.add('gone');
+  document.activeElement?.blur?.();
+}
+// "Заново" / "Ещё раз": back to the start of the song (everything follows the song clock)
+async function restart() {
+  conductor.unlock(); // inside the tap
+  conductor.resume();
+  pauseEl.classList.add('gone');
+  document.activeElement?.blur?.();
+  await conductor.start(0);
+}
+document.addEventListener('visibilitychange', () => document.hidden && openPause());
+addEventListener('pagehide', openPause);
+pauseBtn.addEventListener('click', () => (pauseBtn.blur(), openPause()));
+document.getElementById('resumeBtn').addEventListener('click', closePause);
+document.getElementById('restartBtn').addEventListener('click', restart);
+document.getElementById('againBtn').addEventListener('click', restart);
+addEventListener('keydown', (e) => {
+  if (!running || e.repeat || (e.code !== 'Space' && e.code !== 'Escape')) return;
+  if (e.code === 'Space' && e.target.closest?.('button, a')) return; // a focused button takes its own Space
+  e.preventDefault();
+  if (pauseEl.classList.contains('gone')) openPause();
+  else closePause();
 });
 
 // iOS also counts the first touch of the page as a chance to unlock audio
@@ -445,6 +497,9 @@ addEventListener('pointerdown', () => (running ? conductor.resumeIfInterrupted()
 startBtn.addEventListener('click', async () => {
   conductor.unlock(); // must run synchronously inside the tap
   startEl.classList.add('gone');
+  startBtn.blur();
+  pauseBtn.classList.remove('hidden');
+  pauseBtnHidden = false;
   await conductor.start(0);
   running = true;
   debug = new Debug(document.getElementById('hud'), conductor, map);

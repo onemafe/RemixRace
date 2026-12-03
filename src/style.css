@@ -19,39 +19,6 @@ html, body {
   touch-action: none;
 }
 
-.overlay {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: radial-gradient(ellipse at center, rgba(40, 10, 50, 0.55), rgba(3, 4, 12, 0.9));
-  z-index: 10;
-  transition: opacity 0.6s;
-}
-.overlay.gone { opacity: 0; pointer-events: none; }
-
-.start-card { text-align: center; padding: 24px; }
-.track { font-size: clamp(20px, 4vw, 34px); font-weight: 700; letter-spacing: 0.02em; }
-.remix { margin-top: 6px; opacity: 0.7; font-size: clamp(13px, 2.2vw, 16px); }
-.hint { margin-top: 18px; opacity: 0.55; font-size: 13px; }
-
-#startBtn {
-  margin-top: 28px;
-  padding: 14px 34px;
-  font-size: 17px;
-  font-weight: 600;
-  color: #fff;
-  background: #ff4fa3;
-  border: 0;
-  border-radius: 999px;
-  box-shadow: 0 0 28px rgba(255, 79, 163, 0.6);
-  cursor: pointer;
-}
-#resumeBtn { margin-top: 24px; padding: 14px 34px; font-size: 17px; font-weight: 600; color: #fff; background: #ff4fa3; border: 0; border-radius: 999px; box-shadow: 0 0 28px rgba(255, 79, 163, 0.6); cursor: pointer; }
-body.warm #resumeBtn { background: #f0923a; box-shadow: 0 0 28px rgba(240, 146, 58, 0.55); }
-#startBtn:disabled { background: #444; box-shadow: none; cursor: default; }
-
 #cinema { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
 #cinema > div { position: absolute; }
 #cinema .fade { inset: 0; background: #000; opacity: 1; }
@@ -85,15 +52,13 @@ body.warm #cinema .steer-hint.r { background: linear-gradient(to left, rgba(240,
 #cinema .steer-hint.r b, #cinema .steer-hint.r i { right: max(18px, calc(env(safe-area-inset-right) + 10px)); }
 /* phones: the intro bars are deeper (fx/Cinema.js), the title sits above them */
 @media (pointer: coarse) { #cinema .title { bottom: calc(18vh + 3vh); } }
-/* end credits: top left, over the sky beside the Ferris wheel (centre) — the cars are below */
-#cinema .title.end { bottom: auto; top: calc(11vh + 3vh); }
 #cinema .t-artist { font-size: clamp(12px, 1.6vw, 18px); letter-spacing: 0.32em; text-transform: uppercase; opacity: 0.8; }
 #cinema .t-name { font-size: clamp(26px, 5vw, 60px); font-weight: 300; letter-spacing: 0.04em; margin: 4px 0 6px; }
 #cinema .t-remix { font-size: clamp(11px, 1.3vw, 14px); letter-spacing: 0.18em; opacity: 0.6; }
 
 .hud {
   position: fixed;
-  top: 8px;
+  top: 64px;
   left: 8px;
   z-index: 5;
   padding: 8px 10px;
@@ -157,10 +122,200 @@ body.warm #cinema .steer-hint.r { background: linear-gradient(to left, rgba(240,
 }
 @keyframes news-run { to { transform: translateX(-100%); } }
 
-/* warm light theme (theme.js): the start screen, the title and the beat flash follow the sodium palette */
-.overlay, #startBtn, #cinema .flash, #cinema .title { transition: background 0.8s, box-shadow 0.8s, text-shadow 0.8s; }
-body.warm .overlay { background: radial-gradient(ellipse at center, rgba(50, 28, 10, 0.55), rgba(4, 4, 8, 0.92)); }
-body.warm #startBtn:not(:disabled) { background: #f0923a; box-shadow: 0 0 28px rgba(240, 146, 58, 0.55); }
+/* warm light theme (theme.js, dev only): the title and the beat flash follow the sodium palette */
+#cinema .flash, #cinema .title { transition: background 0.8s, text-shadow 0.8s; }
 body.warm #cinema .flash { background: #ffe2b8; }
 body.warm #cinema .title { text-shadow: 0 0 18px rgba(255, 160, 67, 0.5); }
 
+
+/* ---------- menus (src/ui/Screens.js): the cover's look ----------
+   The cover is a blurred photo pushed through a threshold: only white and pink #ff99c7 grain, edges
+   that fall apart into speckle, shapes cut by the frame. Plum #2b0a22 is the ink for type on pink. */
+:root { --pink: #ff99c7; --plum: #2b0a22; }
+svg.defs { position: absolute; width: 0; height: 0; }
+.screen {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  font-family: Rubik, system-ui, sans-serif;
+  transition: opacity 0.6s, visibility 0.6s;
+}
+.screen.gone { opacity: 0; visibility: hidden; pointer-events: none; }
+.screen .mass { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.rag { filter: url(#rag); }
+/* a torn paper patch behind the element: only the edges are rough, the text stays crisp */
+.patch { position: relative; z-index: 0; isolation: isolate; }
+.patch::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--pc, #fff);
+  filter: url(#ragS);
+  clip-path: polygon(1% 10%, 28% 2%, 61% 7%, 99% 0, 96% 52%, 100% 97%, 57% 92%, 22% 100%, 0 90%, 3% 46%);
+}
+.patch.alt::before { clip-path: polygon(0 4%, 40% 9%, 72% 0, 100% 8%, 98% 60%, 95% 100%, 48% 94%, 8% 98%, 2% 62%, 4% 30%); }
+
+/* start: the title on the pink mass, the start patch on the dark; the night behind it all */
+#start { background: radial-gradient(ellipse at 40% 45%, #141238, #05060f 75%); }
+#start .tblock {
+  position: absolute;
+  left: max(6vw, calc(env(safe-area-inset-left) + 16px));
+  top: 20vh;
+  max-width: 60vw;
+  color: var(--plum);
+}
+#start .artist { font-weight: 600; font-size: clamp(11px, 1.4vw, 17px); letter-spacing: 0.22em; text-transform: uppercase; }
+#start .title { font-weight: 700; font-size: clamp(34px, min(8.2vw, 15vh), 120px); line-height: 0.9; letter-spacing: -0.02em; margin: 0.12em 0 0.18em; }
+#start .remix { font-weight: 500; font-size: clamp(13px, 1.8vw, 22px); line-height: 1.3; }
+.go {
+  position: absolute;
+  left: 63vw;
+  top: 58vh;
+  width: clamp(190px, 26vw, 380px);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-family: inherit;
+  cursor: default;
+}
+.go svg { display: block; width: 100%; overflow: visible; transition: transform 0.15s; }
+.go .lab { display: block; margin-top: 8px; font-weight: 500; font-size: clamp(11px, 1.2vw, 14px); letter-spacing: 0.14em; text-transform: uppercase; text-align: left; }
+.go .word {
+  position: absolute;
+  inset: 0 0 auto 0;
+  aspect-ratio: 26 / 9;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: clamp(17px, 2.4vw, 34px);
+  letter-spacing: 0.04em;
+  color: var(--plum);
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.go .full { opacity: 0; transition: opacity 0.4s; }
+.go.ready { cursor: pointer; }
+.go.ready .full, .go.ready .word { opacity: 1; }
+.go.ready .dev, .go.ready .lab { visibility: hidden; }
+.go.ready:hover svg { transform: translate(2px, -2px); }
+.go:focus-visible { outline: 2px solid #fff; outline-offset: 6px; }
+
+/* pause and the end card: one layout. A column on one centre axis, the pink mass fitted round it */
+.card .col {
+  position: absolute;
+  left: max(6vw, calc(env(safe-area-inset-left) + 16px));
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: clamp(8px, 1.4vw, 16px);
+  color: var(--plum);
+}
+#pause { background: rgba(5, 6, 15, 0.55); }
+.tape { position: relative; width: min(21vw, 36vh, 340px); }
+.tape > svg { display: block; width: 100%; overflow: visible; }
+/* the reels: their own layers over the cassette drawing (centres at 122 / 198, 99 of 320 x 204, r 13),
+   so turning them is a compositor rotation, with no repaint of the filtered drawing under them */
+.reel { position: absolute; top: 42.16%; width: 8.125%; aspect-ratio: 1; will-change: transform; animation: reel 2.4s linear infinite; }
+.reel.l { left: 34.06%; }
+.reel.r { left: 57.81%; }
+.reel svg { display: block; width: 100%; height: 100%; }
+.stopped .reel { animation-play-state: paused; }
+@keyframes reel { to { transform: rotate(360deg); } }
+.card .head { font-weight: 700; font-size: clamp(26px, min(4.8vw, 9vh), 64px); line-height: 0.9; letter-spacing: -0.02em; }
+.card .sub { font-weight: 500; font-size: clamp(12px, 1.75vw, 20px); line-height: 1.3; margin-top: -0.2em; }
+.card .btns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; width: clamp(180px, 21vw, 270px); }
+.b {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: clamp(9px, 1.2vw, 13px) clamp(16px, 2.2vw, 24px);
+  border: 0;
+  background: none;
+  font: 600 clamp(13px, 1.4vw, 16px) Rubik, system-ui, sans-serif;
+  color: var(--plum);
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+.b.dark { --pc: var(--plum); color: #fff; }
+.b:hover { transform: translate(1px, -2px) rotate(-1deg); }
+.b:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.card .kb { font-weight: 500; font-size: clamp(11px, 1.15vw, 14px); opacity: 0.8; }
+@media (pointer: coarse) { .card .kb { display: none; } }
+/* the end card is faded in by the ending (fx/Cinema.js sets its opacity); clickable once it's there.
+   (never visibility: hidden: it is painted up front, so the fade starts from 0 with no hitch) */
+#endcard { opacity: 0; pointer-events: none; transition: none; will-change: opacity; }
+#endcard.live { pointer-events: auto; }
+/* short landscape screens (phones held sideways): a tighter column */
+@media (max-height: 500px) and (orientation: landscape) {
+  .card .col { gap: 6px; }
+  .b { padding: 7px 14px; }
+  .card .btns { gap: 6px; }
+}
+/* upright phones: everything on one axis, from the top; the cars stay free at the bottom */
+@media (orientation: portrait) {
+  #start .tblock { left: 8vw; right: 8vw; max-width: none; top: 13vh; }
+  #start .title { font-size: 14.5vw; }
+  #start .artist { font-size: 3.2vw; }
+  #start .remix { font-size: 4.2vw; }
+  .go { left: 17vw; width: 66vw; top: 66vh; }
+  .go .lab { text-align: center; font-size: 3.2vw; }
+  .go .word { font-size: 6.4vw; }
+  .card .col { left: 8vw; right: 8vw; top: calc(env(safe-area-inset-top) + 7vh); transform: none; }
+  .tape { width: 66vw; }
+  .card .head { font-size: 12vw; }
+  .card .sub { font-size: 4.2vw; }
+  .card .btns { width: 68vw; }
+  .b { font-size: 4vw; padding: 3.4vw; }
+}
+
+/* in the ride: the pause button, top left (a pink torn sticker with two bars) */
+#pauseBtn {
+  position: fixed;
+  top: max(12px, calc(env(safe-area-inset-top) + 8px));
+  left: max(12px, calc(env(safe-area-inset-left) + 8px));
+  z-index: 6;
+  width: clamp(38px, 3.6vw, 48px);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  --pc: var(--pink);
+  transition: transform 0.12s;
+}
+#pauseBtn span { display: block; width: 34%; height: 40%; background: linear-gradient(90deg, var(--plum) 0 32%, transparent 32% 68%, var(--plum) 68%); }
+#pauseBtn:hover { transform: rotate(-6deg); }
+#pauseBtn.hidden { display: none; }
+/* upright phone on air: the news screen spans the top, the button steps below it */
+@media (pointer: coarse) and (orientation: portrait) {
+  body:has(#news.on) #pauseBtn { top: calc(env(safe-area-inset-top) + 16px + (100vw - 16px) * 9 / 16); }
+}
+/* computers: the steering hint, a torn white strip in the upper part (the car stays clear) */
+#keyHint {
+  position: fixed;
+  left: 50%;
+  top: 16vh;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  padding: 10px 18px;
+  font: 600 clamp(12px, 1.2vw, 16px) Rubik, system-ui, sans-serif;
+  color: var(--plum);
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+#keyHint .k { display: inline-grid; place-items: center; min-width: 2em; height: 1.9em; padding: 0 0.45em; --pc: var(--pink); }
+#keyHint i { font-style: normal; font-weight: 500; opacity: 0.65; }
+#keyHint .gap { width: 1.6em; }
+@media (pointer: coarse) { #keyHint { display: none; } }

@@ -17,6 +17,13 @@ const INTRO = [6, KICK_IN]; // a long, slow swing round (58 beats)
 const HOLD_OVERLAP = 10; // beats the hold drift keeps easing out into the orbit
 const ORBIT_FROM = -2.35; // radians around the car (0 = straight behind)
 const CRANE_AFTER_STOP = [4, 60]; // beats after the car stops: final crane
+// beats after the stop: the end card fades in (fx/Cinema.js) as the crane settles. In landscape the
+// card takes the left of the frame, so the crane also trucks left, finishing as the card is in: the
+// two cars and the wheel settle in the free right part. END_SHIFT: where the cars land, as a fraction
+// of the half-width of the frame at their depth (0.42: the middle of the part right of the card).
+export const END_CARD = [40, 50];
+const END_SHIFT = 0.42;
+const END_TRUCK = [END_CARD[0] - 20, END_CARD[1]];
 // the build-up into drop 2 (last 2 bars of the break): a dolly zoom. Over DOLLY the camera backs
 // away along its own line of sight (it keeps looking at the very same point, the orientation never
 // changes) while the lens closes in step, to DOLLY_PULL times the distance to the car: the car keeps
@@ -170,6 +177,16 @@ export class CameraRig {
       this._look.y = THREE.MathUtils.lerp(this._look.y, 9, c);
       this._look.z = THREE.MathUtils.lerp(this._look.z, -85, c);
       fov = THREE.MathUtils.lerp(fov, 50, c);
+      // landscape: truck left with the end card (the camera keeps its direction; the cars, near,
+      // move across the frame much more than the wheel far behind them)
+      const side = ss(stop + END_TRUCK[0], stop + END_TRUCK[1], beat) * (1 - n);
+      if (side > 0) {
+        const depth = this._car.set(p.x + pair, 0.9, 0).distanceTo(this._pos);
+        const half = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * Math.min(cam.aspect, 2.2) * depth;
+        const off = END_SHIFT * half * side;
+        this._pos.x -= off;
+        this._look.x -= off;
+      }
     }
 
     // jumps and rides on top of trucks: the camera rises with the car (a little less, so the car

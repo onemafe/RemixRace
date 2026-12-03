@@ -6,6 +6,9 @@
 // Both files were encoded at 0.8 gain for headroom; master restores it.
 
 const HEADROOM = 1 / 0.8;
+// pause / resume ease the master volume out and in over this long (s): suspending the context mid-wave
+// cuts the sound dead, and that cut is heard as a click
+const PAUSE_FADE = 0.06;
 
 function setPlaybackSession() {
   try {
@@ -186,23 +189,39 @@ export class Conductor {
     return this.start(t);
   }
 
-  // The page went to the background (screen locked, another app): stop the music, and with it the song
-  // clock, so the ride doesn't run on unseen. The silent unlock element stops too (no media session).
+  // Pause (the pause menu, or the page went to the background: screen locked, another app): stop the
+  // music, and with it the song clock, so the ride doesn't run on unseen. The volume eases out first
+  // (no click), then the context is suspended. The silent unlock element stops too (no media session).
   async pause() {
     this._unlockEl?.pause();
-    if (this.ctx && this.ctx.state === 'running') await this.ctx.suspend();
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const token = (this._pauseToken = (this._pauseToken ?? 0) + 1);
+    this._rampMaster(0);
+    await new Promise((r) => setTimeout(r, PAUSE_FADE * 1000 + 20));
+    if (token !== this._pauseToken) return; // resumed during the fade
+    if (this.ctx.state === 'running') await this.ctx.suspend();
   }
 
-  // back from pause(): call inside a tap (iOS only resumes audio from a gesture)
+  // back from pause(): call inside a tap (iOS only resumes audio from a gesture). The volume eases in.
   resume() {
+    this._pauseToken = (this._pauseToken ?? 0) + 1;
     this._unlockEl?.play().catch(() => {});
-    if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    if (!this.ctx) return;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    this._rampMaster(HEADROOM);
+  }
+
+  _rampMaster(to) {
+    const g = this.master.gain;
+    const now = this.ctx.currentTime;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(to, now + PAUSE_FADE);
   }
 
   async togglePause() {
-    if (!this.ctx) return;
-    if (this.ctx.state === 'running') await this.ctx.suspend();
-    else await this.ctx.resume();
+    if (this.paused) this.resume();
+    else await this.pause();
   }
 
   get paused() {

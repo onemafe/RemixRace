@@ -35,7 +35,6 @@ import { look, applyLook } from './render/look.js';
 import { wetUniforms, TAIL_N } from './world/RoadMaterial.js';
 import { loading, screens } from './boot.js';
 import { perfOpts, PerfHud } from './debug/Perf.js';
-import { DynamicResolution } from './render/Resolution.js';
 
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const _moonCol = new THREE.Color();
@@ -45,10 +44,9 @@ const _skyKey = new THREE.Color();
 const app = document.getElementById('app');
 // no canvas MSAA: the frame reaches the canvas as one full-screen quad; antialiasing is the FXAA pass
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-// pixel ratio: the device's cap, lowered while the frames are slow (render/Resolution.js); ?dpr=<n> in
-// the URL fixes it instead (debug/Perf.js)
-const dprMax = Math.min(devicePixelRatio, perfOpts.dpr ?? (isMobile ? 1.5 : 2));
-renderer.setPixelRatio(dprMax);
+// pixel ratio: fixed, 1.25 on phones (the GPU time follows the pixel count; 1.5 was too slow), 2 on
+// computers, never above the screen's own; ?dpr=<n> in the URL overrides it (debug/Perf.js)
+renderer.setPixelRatio(Math.min(devicePixelRatio, perfOpts.dpr ?? (isMobile ? 1.25 : 2)));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
@@ -73,14 +71,6 @@ composer.addPass(grade);
 const lookPanel = new LookPanel();
 if (!perfOpts.ink) look.ink = look.crease = 0; // ?ink=0 (after the panel: it loads saved knobs)
 const perfHud = perfOpts.show ? new PerfHud(renderer) : null;
-const dynRes =
-  perfOpts.dpr == null
-    ? new DynamicResolution(dprMax, (r) => {
-        renderer.setPixelRatio(r);
-        composer.setPixelRatio(r); // (resizes its targets, the bloom's and the ink's depth too)
-        redraw = true;
-      })
-    : null;
 // antialiasing, last (on the final sRGB image), on every device. Not MSAA on the composer targets: the
 // ink outlines need the scene depth as a texture, and resolving a multisampled depth into it fails on
 // some drivers (the whole frame came out NaN, i.e. black).
@@ -199,14 +189,12 @@ let redraw = true;
 function frame(now) {
   requestAnimationFrame(frame);
   const t0 = performance.now();
-  const rawDt = now - last;
-  const dt = Math.min(rawDt / 1000, 0.05);
+  const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   const themeFading = updateTheme(dt); // light-theme crossfade (also while paused / on the start screen)
   const idle = !running || conductor.paused || conductor.ended;
   if (idle && !redraw && !themeFading && lookPanel.el.style.display !== 'block') {
     perfHud?.idle();
-    dynRes?.reset();
     return;
   }
   redraw = false;
@@ -308,8 +296,6 @@ function frame(now) {
   composer.render();
   news.render([rain.lines]); // live TV inset while we're in the helicopter's spotlight (after the main frame)
   perfHud?.frame(t0, performance.now() - t0);
-  if (playing) dynRes?.update(rawDt);
-  else dynRes?.reset();
 }
 requestAnimationFrame(frame);
 

@@ -88,6 +88,12 @@ export class PinkCompanion {
     this.shadow.frustumCulled = false;
     this.shadow.visible = false;
     scene.add(this.shadow);
+    // her headlights on the road (like ours in main.js): a spot light of her own, outside the car group
+    // (loadModel replaces its children). Always in the scene, dark while she's away: switching it on
+    // and off would change the light count and recompile every lit shader.
+    this.beam = new THREE.SpotLight(0xfff0f6, 0, 70, 0.42, 0.6, 1.5);
+    this.beam.target = new THREE.Object3D();
+    scene.add(this.beam, this.beam.target);
     this.x = 0;
     this.vx = 0;
     // headlights blink on the guitar until just before the wink, then hold still for it; after it only
@@ -125,6 +131,7 @@ export class PinkCompanion {
     this.car.visible = vis;
     this.shadow.visible = vis;
     if (!vis) {
+      this.beam.intensity = 0;
       this._wasVis = false;
       return;
     }
@@ -183,6 +190,17 @@ export class PinkCompanion {
       // the flashes: brighter, and a slower fade so each one reads on its own
       const k = 0.35 + 3.5 * Math.exp(-(t - last) * 6) + 5 * Math.exp(-(t - fl) * 3.2);
       for (const m of this._heads) m.color.copy(m.userData.baseColor).multiplyScalar(k);
+      this._blink = k / 0.35;
     }
+    // the light on the road: from her nose ahead along her heading, as bright as ours, flaring with
+    // the blinks
+    const yaw = this.car.rotation.y;
+    const fwd = (d) => [this.x - Math.sin(yaw) * d, z - Math.cos(yaw) * d];
+    const [bx, bz] = fwd(2.0);
+    const [tx, tz] = fwd(30);
+    this.beam.position.set(bx, 0.7, bz);
+    this.beam.target.position.set(tx, 0, tz);
+    this.beam.target.updateMatrixWorld();
+    this.beam.intensity = 30 * Math.min(2.5, 0.6 + 0.4 * (this._blink ?? 1));
   }
 }

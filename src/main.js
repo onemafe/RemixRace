@@ -30,7 +30,7 @@ import { Player } from './player/Player.js';
 import { BeatFX } from './fx/BeatFX.js';
 import { Debug } from './debug/Debug.js';
 import { LookPanel } from './debug/LookPanel.js';
-import { theme, setTheme, toggleTheme, updateTheme } from './theme.js';
+import { theme, toggleTheme, updateTheme } from './theme.js';
 import { lookUniforms } from './render/stylize.js';
 import { look, applyLook } from './render/look.js';
 import { wetUniforms, TAIL_N } from './world/RoadMaterial.js';
@@ -120,7 +120,7 @@ const pink = new PinkCompanion(scene, map);
 const news = new NewsCam(renderer, scene, { mobile: isMobile });
 rig.companion = pink;
 let rainClock = 0;
-// our headlights: always on, the only light left in the build-up before drop 2
+// our headlights: on while driving
 const headlights = new THREE.SpotLight(0xeef2ff, 30, 70, 0.42, 0.6, 1.5);
 headlights.position.set(0, 0.7, -2.0);
 headlights.target.position.set(0, 0, -30);
@@ -140,19 +140,28 @@ function updatePenalty(dt, hits) {
 }
 const cinema = new Cinema(map);
 
-// Tail lights reflected on the wet road (world/RoadMaterial.js): ours in slot 0, then the nearest
-// traffic ahead. tails: flat x, y, z, half width, r, g, b per vehicle (Traffic.tailLights).
+// Tail lights reflected on the wet road (world/RoadMaterial.js): ours in slot 0, the pink car's in
+// slot 1 while she's with us, then the nearest traffic ahead. tails: flat x, y, z, half width, r, g, b
+// per vehicle (Traffic.tailLights).
 const _tailOrder = [];
 function setTailReflections(tails = []) {
   const P = wetUniforms.uTailP.value;
   const C = wetUniforms.uTailC.value;
   P[0].set(player.x, 0.72 + player.y, 2.21, 0.55);
   C[0].copy(neon.tail.color).multiplyScalar(0.3);
+  // hers: the same lamps on her tail (pink_car.glb), wherever she is (also in front of the orbit camera)
+  let k0 = 1;
+  if (pink.active) {
+    const pc = pink.car;
+    P[1].set(pc.position.x + Math.sin(pc.rotation.y) * 2.2, 0.72, pc.position.z + Math.cos(pc.rotation.y) * 2.2, 0.55);
+    C[1].copy(neon.tail.color).multiplyScalar(0.3);
+    k0 = 2;
+  }
   _tailOrder.length = 0;
   for (let i = 0; i < tails.length; i += 7) if (tails[i + 2] < 4) _tailOrder.push(i); // ahead of the camera
   _tailOrder.sort((a, b) => tails[b + 2] - tails[a + 2]); // nearest first (largest z)
-  for (let k = 1; k < TAIL_N; k++) {
-    const i = _tailOrder[k - 1];
+  for (let k = k0; k < TAIL_N; k++) {
+    const i = _tailOrder[k - k0];
     if (i === undefined) {
       P[k].w = 0;
       continue;
@@ -181,11 +190,11 @@ function frame(now) {
   const playing = running && !conductor.paused;
   const B = fxState.beat;
   player.update(running && !conductor.paused ? dt : 0, D, speed, B);
-  // build-up into drop 2 (last 2 bars of the break): lights die, rain hangs in the air
+  // build-up into drop 2 (last 2 bars of the break): the camera does a dolly zoom (CameraRig) and the
+  // rain hangs in the air; on the drop the city's searchlights and windows flare up
   fxState.buildup = THREE.MathUtils.smoothstep(B, 248, 255.6) * (B < 256 ? 1 : 0);
   fxState.dropFlash = B >= 256 ? Math.exp(-(B - 256) * 1.2) : 0;
-  fxState.neonLevel *= 1 - fxState.buildup;
-  fxState.beamLevel = fxState.beamLevel * (1 - fxState.buildup) + 1.5 * fxState.dropFlash;
+  fxState.beamLevel += 1.5 * fxState.dropFlash;
   pink.update(playing ? dt : 0, t, B, D, player.x);
   rig.update(dt, fxState.beat, D, speed, fxState.pulse);
   carShadow.position.x = player.x;
@@ -206,7 +215,7 @@ function frame(now) {
   // (world.keyLight, from the sky keys) is folded into it
   const skyKey = _skyKey.copy(world.keyLight.color).lerp(world.hemi.color, 1 - sunUp);
   const keyCol = _moonCol.copy(look.moonColor).lerp(skyKey, sunUp);
-  const keyI = THREE.MathUtils.lerp(look.moon * (1 - fxState.buildup), 0.7 + world.hemi.intensity * 0.6 + sunUp * 1.4, sunUp) + world.keyLight.intensity;
+  const keyI = THREE.MathUtils.lerp(look.moon, 0.7 + world.hemi.intensity * 0.6 + sunUp * 1.4, sunUp) + world.keyLight.intensity;
   shadows.update(player.x, keyCol, keyI * (1 - inTunnel), world.atmo.sunDir, sunUp);
   // rain: drizzle all night, a downpour in the break; wet road with puddles; wipers on the car
   const wet = rainLevel(fxState.beat);
@@ -218,18 +227,17 @@ function frame(now) {
   ru.uEdgeCol.value.copy(neon.edge.userData.baseColor).multiplyScalar((0.8 + fxState.pulse) * fxState.neonLevel * look.neon);
   ru.uLamps.value = world.biomes.at(D + 60).lamps ? 1 : 0;
   sprayCol.copy(world.hemi.color).lerp(new THREE.Color(1, 1, 1), 0.7).multiplyScalar(0.9);
-  spray.update(playing ? dt : 0, D, speed, player.x, player.y > 0.3 ? 0 : wet, sprayCol);
+  spray.update(playing ? dt : 0, D, speed, player.x, player.y > 0.3 ? 0 : wet, sprayCol, 0, car.rotation.y);
   // hers in her own road frame (she's at world z, i.e. D - z along the road), drawn back in ours
   const pz = pink.car.position.z;
-  pinkSpray.update(playing ? dt : 0, D - pz, pink.speedAt(B, speed), pink.x, pink.active ? wet : 0, sprayCol, pz);
+  pinkSpray.update(playing ? dt : 0, D - pz, pink.speedAt(B, speed), pink.x, pink.active ? wet : 0, sprayCol, pz, pink.car.rotation.y);
   exhaust.update(running && conductor.paused ? 0 : dt, D, speed, player.x, car.rotation.y);
   fireworks.update(t, D);
   const flash = lightning.update(t);
   world.skyMat.uniforms.flash.value = flash;
-  world.hemi.intensity = (world.hemi.intensity + flash * 1.4) * (1 - 0.75 * fxState.buildup);
-  renderer.toneMappingExposure *= 1 - 0.3 * fxState.buildup;
+  world.hemi.intensity += flash * 1.4;
   // headlights: on while driving, off once we're parked (they lit up the whole lot in the last shot)
-  headlights.intensity = (30 + 50 * fxState.buildup) * (1 - THREE.MathUtils.smoothstep(B, map.stopBeat - 8, map.stopBeat));
+  headlights.intensity = 30 * (1 - THREE.MathUtils.smoothstep(B, map.stopBeat - 8, map.stopBeat));
   for (const w of car.userData.wipers ?? []) {
     w.obj.quaternion.copy(w.base).multiply(_wq.setFromAxisAngle(_wy, wiperAngle(fxState.beat, w.rear)));
   }
@@ -294,18 +302,8 @@ visualViewport?.addEventListener('resize', refit);
 
 // ---------- start ----------
 const startEl = document.getElementById('start');
-// Light theme switch (theme.js): pink (main) / warm. Live, no reload: on the start screen, with the
-// pill at the top during the ride, or the T key. The choice is remembered.
-const themeButtons = document.querySelectorAll('#theme button');
-const themePill = document.getElementById('themePill');
-const THEME_LABEL = { pink: 'Розовый', warm: 'Тёплый' };
-function showTheme() {
-  for (const btn of themeButtons) btn.classList.toggle('on', btn.dataset.theme === theme.name);
-  themePill.textContent = THEME_LABEL[theme.name];
-  document.body.classList.toggle('warm', theme.name === 'warm');
-}
-for (const btn of themeButtons) btn.addEventListener('click', () => (setTheme(btn.dataset.theme), showTheme()));
-themePill.addEventListener('click', () => (toggleTheme(), showTheme()));
+// Light theme (theme.js): pink for players. Warm is a dev comparison only: the T key (or ?theme=warm).
+const showTheme = () => document.body.classList.toggle('warm', theme.name === 'warm');
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyT' && !e.repeat) (toggleTheme(), showTheme());
   // G: painted look on / off (to compare); also ?look=off in the URL
@@ -447,7 +445,6 @@ addEventListener('pointerdown', () => (running ? conductor.resumeIfInterrupted()
 startBtn.addEventListener('click', async () => {
   conductor.unlock(); // must run synchronously inside the tap
   startEl.classList.add('gone');
-  themePill.classList.remove('hidden');
   await conductor.start(0);
   running = true;
   debug = new Debug(document.getElementById('hud'), conductor, map);

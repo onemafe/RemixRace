@@ -76,6 +76,8 @@ class Pool {
 // ---------------------------------------------------------------- wheel spray
 // Water thrown up by the rear tyres: many thin, short streaks (line segments stretched along their
 // motion relative to the car, so at speed they read as water whipping back) + a few soft mist puffs.
+const REAR_AXLE = 1.42; // m behind the car centre (both Blender cars: build_player_car / build_pink_car WHEELS)
+
 export class Spray {
   constructor(scene) {
     const MAX = 700;
@@ -98,22 +100,29 @@ export class Spray {
     this._macc = 0;
   }
 
-  // D / speed / carX: the emitting car's road distance, speed and x; z0: its world z (0 for ours)
-  update(dt, D, speed, carX, wet, color, z0 = 0) {
+  // D / speed / carX: the emitting car's road distance, speed and x; z0: its world z (0 for ours);
+  // yaw: the car's rotation.y (the rear wheels swing out sideways as it steers)
+  update(dt, D, speed, carX, wet, color, z0 = 0, yaw = 0) {
     const amt = wet * Math.min(1, speed / 30);
-    // ---- emit streaks from the contact patch of each rear tyre (narrow cone, up and back): the rear
-    // axle is 1.42 m behind the car's centre, the water leaves the back of the tyre
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    // ---- emit streaks off the back of each rear tyre (narrow cone, up and back): the tread lifts the
+    // water out of the contact patch and flings it off just behind it (rear axle 1.42 m behind the car's
+    // centre, tyres 0.84 m out). The water barely keeps up with the car (the tyre throws it backwards), so
+    // it streams out behind, never under the body
     this._acc += amt * 900 * dt;
     while (this._acc > 1 && this.p.length < this.max) {
       this._acc -= 1;
       const side = Math.random() < 0.5 ? -1 : 1;
+      const wx = side * 0.84; // the tyre's centre line
+      const wz = REAR_AXLE + 0.25 + Math.random() * 0.2; // just behind the contact patch (car frame, +z = back)
       this.p.push({
-        x: carX + side * (0.75 + Math.random() * 0.2),
-        y: 0.08,
-        s: D - 1.65 - Math.random() * 0.2,
+        x: carX + wx * cy + wz * sy,
+        y: 0,
+        s: D - (wz * cy - wx * sy),
         vx: side * (0.2 + Math.random() * 0.9),
         vy: 1.2 + Math.random() * 2.8,
-        vs: speed * (0.55 + Math.random() * 0.25), // slower than the car: streams back behind it
+        vs: speed * (0.2 + Math.random() * 0.3), // much slower than the car: streams back behind it
         age: 0,
         life: 0.18 + Math.random() * 0.22,
       });
@@ -129,11 +138,13 @@ export class Spray {
       q.s += q.vs * dt;
       if (q.y < 0) continue;
       keep.push(q);
-      // tail = where it was ~25 ms ago relative to the car (motion streak)
+      // tail = where it was ~25 ms ago relative to the car (motion streak), but never from before it
+      // left the tyre: a fresh streak would otherwise reach forward under the car
       const rel = speed - q.vs;
       const k = (1 - q.age / q.life) * 0.5;
       const z = D - q.s + z0;
-      this.pos.set([q.x, q.y, z, q.x - q.vx * 0.025, q.y - q.vy * 0.025, z - rel * 0.025], n * 6);
+      const tl = Math.min(0.025, q.age);
+      this.pos.set([q.x, q.y, z, q.x - q.vx * tl, q.y - q.vy * tl, z - rel * tl], n * 6);
       this.col.set([color.r, color.g, color.b, k, color.r, color.g, color.b, 0], n * 8);
       n++;
     }
@@ -144,12 +155,14 @@ export class Spray {
     g.attributes.color.needsUpdate = true;
     this.lines.visible = n > 0;
 
-    // ---- mist: a few soft puffs that rise and spread behind the wheels
+    // ---- mist: a few soft puffs that rise and spread behind the car. Born behind the bumper: a puff is a
+    // 2.6 m sprite, centred on the wheel its front half would sit under the middle of the car
     this._macc += amt * 30 * dt;
     while (this._macc > 1) {
       this._macc -= 1;
       const side = Math.random() < 0.5 ? -1 : 1;
-      this.m.push({ x: carX + side * 0.85, y: 0.35, s: D - 2.4, vx: side * 0.6, vy: 0.6, vs: speed * 0.8, age: 0, life: 0.8 + Math.random() * 0.5 });
+      const wz = REAR_AXLE + 1.2; // behind the rear bumper
+      this.m.push({ x: carX + side * 0.84 * cy + wz * sy, y: 0, s: D - (wz * cy - side * 0.84 * sy), vx: side * 0.6, vy: 0.6, vs: speed * 0.8, age: 0, life: 0.8 + Math.random() * 0.5 });
     }
     this.mist.begin();
     const mk = [];

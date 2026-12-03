@@ -1,6 +1,7 @@
-// The pier ahead of the end lot: a Ferris wheel on a boardwalk platform on the beach just past the
-// lot, and a wooden pier on piles running from it out to sea. It is what the final crane camera rises
-// to reveal: close enough to fill the right of the frame (and stay in it on narrower screens).
+// The pier ahead of the end lot: a Ferris wheel on a boardwalk platform on the beach straight ahead of
+// our stall, past the diner, and a wooden pier on piles running from the platform out to sea on the
+// right. The wheel is what the final crane camera rises to reveal: right in front of us, over the
+// diner's roof, filling the top half of the frame above the two parked cars.
 // The wheel turns slowly; its rim lights chase round on the beat, and like the diner's neon they fade
 // out as the day takes over. Built in the end lot's local frame (z = 0 is our stall, x = world x).
 // Built from many boxes for clarity, then baked: the static parts are merged into one mesh per
@@ -14,13 +15,14 @@ import { glowMat } from './Factories.js';
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 
 // built towards -x; the end lot mirrors the group (scale.x = -1) so it stands right of the road: the
-// platform with the wheel on the sand from x 54 to 86, 80 m past our stall, the pier from its sea
-// edge over the water (from x 80) out to x 150
-const PLAT = { x: -70, w: 32, d: 24 }; // centre x, size along x and across
-const PIER = { x0: -86, x1: -150, z: -80, w: 7, y: 3.2 };
-// hub height above the deck. The final shot (camera ~120 m back, aimed low) fits a wheel this size
-// with room to spare under the letterbox and clear of the title card
-const WHEEL = { r: 18, hub: 23, gondolas: 16, spokes: 16 };
+// platform on the sand from x 12 (just off the road) to 44, 85 m past our stall, the wheel on it at
+// x 22 (our stall is at 16-20), and the pier from the platform's far edge across the sand and over
+// the water (from x 80) out to x 150
+const PLAT = { x: -28, w: 32, d: 24 }; // centre x, size along x and across
+const PIER = { x0: -44, x1: -150, z: -85, w: 7, y: 3.2 };
+// hub height above the deck, x of the wheel. The final shot (camera ~125 m back, aimed almost level)
+// has the wheel in its top half, clear of the letterbox
+const WHEEL = { r: 18, hub: 23, gondolas: 16, spokes: 16, x: -22 };
 const BULBS = 40; // rim lights
 
 export function makePier() {
@@ -68,31 +70,33 @@ export function makePier() {
   // ---------------------------------------------------------------- platform on the beach, with steps
   const px = PLAT.x;
   box(wood, PLAT.w, 0.5, PLAT.d, px, PIER.y, PIER.z);
-  for (let k = 0; k < 4; k++) box(wood, 1, 0.25, 8, px + PLAT.w / 2 + 0.5 + k, PIER.y - 0.6 - k * 0.8, PIER.z + 4);
+  // steps down to the sand on the near side, under the wheel (towards the lot)
+  for (let k = 0; k < 4; k++) box(wood, 8, 0.25, 1, WHEEL.x, PIER.y - 0.6 - k * 0.8, PIER.z + PLAT.d / 2 + 0.5 + k);
   for (let x = px + PLAT.w / 2 - 1; x > px - PLAT.w / 2; x -= 6) {
     for (let dz = -PLAT.d / 2 + 1; dz < PLAT.d / 2; dz += 6) box(pile, 0.5, PIER.y + 4, 0.5, x, (PIER.y - 4) / 2, PIER.z + dz);
   }
-  // a little arcade hut with a striped awning and a neon strip, by the foot of the wheel
-  box(std({ color: 0xf3e6d8, roughness: 0.7 }), 8, 3.4, 5, px + 9, PIER.y + 1.95, PIER.z + 8);
+  // a little arcade hut with a striped awning and a neon strip, beside the foot of the wheel
+  const hx = WHEEL.x - 13;
+  box(std({ color: 0xf3e6d8, roughness: 0.7 }), 8, 3.4, 5, hx, PIER.y + 1.95, PIER.z + 6);
   const awning = std({ color: 0xff6fae, roughness: 0.6 });
-  box(awning, 8.6, 0.25, 1.6, px + 9, PIER.y + 3.6, PIER.z + 5.2).rotation.x = -0.25;
+  box(awning, 8.6, 0.25, 1.6, hx, PIER.y + 3.6, PIER.z + 9.2).rotation.x = 0.25;
   const hutNeon = glowMat('second', 1.6);
-  box(hutNeon, 7.6, 0.12, 0.12, px + 9, PIER.y + 3.85, PIER.z + 5.55);
+  box(hutNeon, 7.6, 0.12, 0.12, hx, PIER.y + 3.85, PIER.z + 8.85);
 
   // ---------------------------------------------------------------- Ferris wheel
   // Faces +z (towards the road and the camera), turning about the z axis.
   const wheel = new THREE.Group();
   const hubY = PIER.y + WHEEL.hub;
-  wheel.position.set(px - 2, hubY, PIER.z);
+  wheel.position.set(WHEEL.x, hubY, PIER.z);
   g.add(wheel);
   // A-frame legs on both faces of the wheel, from the deck to the hub
   for (const dz of [-2.2, 2.2]) {
     for (const s of [-1, 1]) {
-      const leg = box(steel, 0.7, WHEEL.hub + 1.5, 0.7, px - 2 + s * 6.5, PIER.y + WHEEL.hub / 2, PIER.z + dz);
+      const leg = box(steel, 0.7, WHEEL.hub + 1.5, 0.7, WHEEL.x + s * 6.5, PIER.y + WHEEL.hub / 2, PIER.z + dz);
       leg.rotation.z = -s * Math.atan2(6.5, WHEEL.hub);
     }
   }
-  box(steel, 0.9, 0.9, 5.4, px - 2, hubY, PIER.z); // axle
+  box(steel, 0.9, 0.9, 5.4, WHEEL.x, hubY, PIER.z); // axle
   const turn = new THREE.Group(); // the rotating part
   wheel.add(turn);
   const rimGeo = new THREE.TorusGeometry(WHEEL.r, 0.28, 6, 72);

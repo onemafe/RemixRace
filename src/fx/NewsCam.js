@@ -12,7 +12,8 @@ import * as THREE from 'three';
 import lyricsRaw from '../data/lyrics.txt?raw';
 
 const ON = new URLSearchParams(location.search).get('news') !== '0';
-const TICKER = 'РОЗОВАЯ МАШИНА В ЛУЧЕ НАШЕГО ВЕРТОЛЁТА · ВОДИТЕЛЬ ЕДЕТ ПОД МУЗЫКУ · НЕОН ТВ ВЕДЁТ ПРЯМУЮ ТРАНСЛЯЦИЮ · ';
+// the story in one headline, echoing the song ("мне домой далеко, будто дома и нету")
+const TICKER = 'ВОДИТЕЛЬ РОЗОВОЙ МАШИНЫ ВСЮ НОЧЬ ЕДЕТ ДОМОЙ. ДОМ ДАЛЕКО. А ЕСТЬ ЛИ ДОМ? СКОРО УЗНАЕМ! · ';
 const CHARS_PER_S = 9; // ticker reading speed
 
 // lyrics: [{ t (s, full-track time) | null, text }]

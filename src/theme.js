@@ -58,7 +58,8 @@ for (const k of Object.keys(THEMES.pink)) {
   ch[k] = A[k].clone();
 }
 
-const initial = new URLSearchParams(location.search).get('theme') === 'warm' ? 'warm' : localStorage.getItem('rr.theme') === 'warm' ? 'warm' : 'pink';
+// pink for everyone; warm only for comparing (?theme=warm, or the T key), not remembered
+const initial = new URLSearchParams(location.search).get('theme') === 'warm' ? 'warm' : 'pink';
 export const theme = {
   name: initial,
   mix: initial === 'warm' ? 1 : 0,
@@ -85,7 +86,6 @@ export function setTheme(name, seconds = theme.fade) {
   theme.name = name;
   theme.target = name === 'warm' ? 1 : 0;
   theme.fade = Math.max(0.001, seconds);
-  localStorage.setItem('rr.theme', name);
   if (seconds <= 0.001) {
     theme.mix = theme.target;
     _apply();

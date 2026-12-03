@@ -1,7 +1,8 @@
 // Camera, as a function of song position (so it is seek-safe), with three shots:
 //   intro  : 3/4 front view of the parked car, orbits round to the chase position as the car pulls out
 //   chase  : behind and above, lags softly behind lateral moves, no roll, lens widens with speed
-//   ending : once parked, a slow crane straight up and back over our car
+//   dolly  : the build-up into drop 2: a dolly zoom on our car, cut back to the chase on the drop
+//   ending : once parked, a slow crane up and back over our car onto the Ferris wheel ahead
 import * as THREE from 'three';
 import { MAX_SPEED, KICK_IN } from '../core/TrackMap.js';
 import { SHOT, ORBIT } from '../traffic/PinkCompanion.js';
@@ -16,6 +17,13 @@ const INTRO = [6, KICK_IN]; // a long, slow swing round (58 beats)
 const HOLD_OVERLAP = 10; // beats the hold drift keeps easing out into the orbit
 const ORBIT_FROM = -2.35; // radians around the car (0 = straight behind)
 const CRANE_AFTER_STOP = [4, 60]; // beats after the car stops: final crane
+// the build-up into drop 2 (last 2 bars of the break): a dolly zoom. Over DOLLY the camera backs
+// away along its own line of sight (it keeps looking at the very same point, the orientation never
+// changes) while the lens closes in step, to DOLLY_PULL times the distance to the car: the car keeps
+// its size and place in the frame while the road and the town behind it swell and flatten, faster
+// and faster; on the drop (DOLLY[1]) it cuts straight back to the chase camera
+const DOLLY = [248, 256];
+const DOLLY_PULL = 2.6;
 // the end lot: the pink car is parked one stall (3.6 m) to our right. While we pull into our stall the
 // camera eases over to the right, so the shot ends centred on the two cars side by side.
 const PAIR_SHIFT = 1.8; // m: halfway to her stall
@@ -42,6 +50,8 @@ export class CameraRig {
     this._pos = new THREE.Vector3();
     this._look = new THREE.Vector3();
     this._orbit = new THREE.Vector3();
+    this._car = new THREE.Vector3();
+    this._d = new THREE.Vector3();
   }
 
   // how much the chase camera follows the car sideways: more while manoeuvring in the lots
@@ -118,21 +128,32 @@ export class CameraRig {
       }
     }
 
+    // --- build-up into drop 2: dolly zoom ---
+    const u = beat < DOLLY[1] ? THREE.MathUtils.clamp((beat - DOLLY[0]) / (DOLLY[1] - DOLLY[0]), 0, 1) : 0;
+    if (u > 0) {
+      const m = 1 + (DOLLY_PULL - 1) * u * u; // accelerating into the drop
+      // the car's depth along the line of sight; back off along that line so it becomes m times as deep
+      const f = this._d.subVectors(this._look, this._pos).normalize();
+      const depth = this._car.set(p.x, 0.9, 0).sub(this._pos).dot(f);
+      this._pos.addScaledVector(f, -(m - 1) * depth); // (the look point stays where it is)
+      fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) / m));
+    }
+
     // --- ending crane ---
     const stop = this.map.stopBeat;
     const c = ss(stop + CRANE_AFTER_STOP[0], stop + CRANE_AFTER_STOP[1], beat);
     if (c > 0) {
-      // a slow crane straight up and back over our car that reveals the beach road, the pier with its
-      // Ferris wheel out on the sea and the sunrise ahead. It stays fairly low and lifts its aim to
-      // the horizon, so the two cars sit in the lower third and the wheel in the upper right.
+      // a slow crane straight up and back over our car that reveals the Ferris wheel on the beach
+      // straight ahead (rising over the diner's roof, its pier running out to sea on the right) and
+      // the sunrise. It lifts its aim from the cars to the foot of the wheel, so the two cars sit in
+      // the lower third and the wheel fills the top half, a touch right of centre (Pier.js: x 22).
       this._pos.x += (p.x + pair - this._pos.x) * c;
-      this._look.x += (p.x + pair - this._look.x) * c;
-      // (upright: further back and turned a little towards the pier, so the wheel stays in the frame)
-      this._pos.y += c * (7 + 4 * n);
+      this._look.x += (p.x + pair + 2 - this._look.x) * c;
+      // (upright: further back, so the cars and the whole wheel still fit)
+      this._pos.y += c * (9 + 4 * n);
       this._pos.z += c * (30 + 25 * n);
-      this._look.x += c * 22 * n;
-      this._look.y = THREE.MathUtils.lerp(this._look.y, 4.5, c);
-      this._look.z = THREE.MathUtils.lerp(this._look.z, -70, c);
+      this._look.y = THREE.MathUtils.lerp(this._look.y, 9, c);
+      this._look.z = THREE.MathUtils.lerp(this._look.z, -85, c);
       fov = THREE.MathUtils.lerp(fov, 50, c);
     }
 

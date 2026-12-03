@@ -187,6 +187,23 @@ def cabin_rings():
         top_hw = base_hw - 0.2 * k
         c = 0.07 * k  # rounded roof edge
         rings.append([(-base_hw, y, base_z), (-top_hw - c * 0.6, y, zt - c), (-top_hw + c, y, zt), (top_hw - c, y, zt), (top_hw + c * 0.6, y, zt - c), (base_hw, y, base_z)])
+    return pillar_feet(rings, [zt is None for _, zt in CABIN])
+
+
+def pillar_feet(rings, foot):
+    """A / C pillars: where the glass meets the body (a `foot` ring) the roof-edge strip used to close to a
+    point, so the pillars read as thin triangles. Keep it as wide at its foot as at the roof: the pillar's
+    two edges run parallel down to the body, and the screen / rear glass between them narrows instead."""
+    for i, r in enumerate(rings):
+        if not foot[i]:
+            continue
+        nb = rings[i + 1 if i + 1 < len(rings) and not foot[i + 1] else i - 1]
+        w = math.dist(nb[1], nb[2])  # the strip's width up at the roof
+        x, y, z = r[5]
+        r[1] = (-x + 0.003, y, z + 0.008)
+        r[2] = (-x + w, y, z + 0.01)
+        r[3] = (x - w, y, z + 0.01)
+        r[4] = (x - 0.003, y, z + 0.008)
     return rings
 
 

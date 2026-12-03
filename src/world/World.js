@@ -394,7 +394,7 @@ export class World {
       place: lampPlace,
       brightMeshes: [0, 1, 2], // head, halo, cone
       // alternate sides each off-beat: left on even beats, right on odd beats
-      bright: (s, i, v, c) => (0.9 + c.hat * (((c.bi + v) & 1) === 0 ? 5.5 : 1.2)) * (1 - (c.buildup || 0)) * this.dawnOff(s, c.beat),
+      bright: (s, i, v, c) => (0.9 + c.hat * (((c.bi + v) & 1) === 0 ? 5.5 : 1.2)) * this.dawnOff(s, c.beat),
     });
 
     // palms: two rows per side, jittered
@@ -579,8 +579,8 @@ export class World {
     pool.end();
     this.roadMat.userData.uniforms.uD.value = D;
     this.billboards.update(c.t, D);
-    // windows go dark in the build-up and the whole city switches on with the drop
-    this.towerMat.userData.uniforms.uWin.value = (0.75 + c.pulse * 0.5) * (1 - (c.buildup || 0)) * (1 + 3 * (c.dropFlash || 0));
+    // the windows flare up with the drop
+    this.towerMat.userData.uniforms.uWin.value = (0.75 + c.pulse * 0.5) * (1 + 3 * (c.dropFlash || 0));
     this.towerMat.userData.uniforms.uHat.value = c.hat;
 
     // Curves and hills per location (serpentine on the cliff, straight downtown), eased by distance
@@ -649,9 +649,8 @@ export class World {
         on.setComponent(v, ok ? this.dawnOff(s, c.beat) : 0);
       }
     }
-    const fade = 1 - (c.buildup || 0);
-    u.uStLampP.value.z = (1 + c.hat * ((c.bi & 1) === 0 ? 2.0 : 0.6)) * fade;
-    u.uStLampP.value.w = (1 + c.hat * ((c.bi & 1) === 1 ? 2.0 : 0.6)) * fade;
+    u.uStLampP.value.z = 1 + c.hat * ((c.bi & 1) === 0 ? 2.0 : 0.6);
+    u.uStLampP.value.w = 1 + c.hat * ((c.bi & 1) === 1 ? 2.0 : 0.6);
     // the light is warm sodium in both themes (the theme's window channel), only tinted by the head's
     // colour: warm pools against the pink / amber neon of the parapets
     u.uStLampCol.value.copy(ch.window).lerp(neon.lampHead.userData.baseColor, 0.2);

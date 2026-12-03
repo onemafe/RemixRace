@@ -1,6 +1,6 @@
 // End location: a beach diner at sunrise. We park next to the pink car (PARK_X, the stall to its
 // left), facing the diner. The lot stands on the beach (sand and sea on both sides of the road): palms,
-// lot lamps, the pier with the Ferris wheel running out to sea on the right, and across the road a
+// lot lamps, the Ferris wheel on the beach straight ahead with its pier running out to sea on the right, and across the road a
 // boardwalk on the sand with a lifeguard tower, a volleyball net and a surfboard rack; gulls circle
 // over the beach in front of the sun.
 // After we stop, the lamps go out one by one on the beat (World.dawnOff, shared with the street lamps)
@@ -218,8 +218,9 @@ export function makeEndLot(mats, PARK_X, map) {
     lot.add(hill);
   }
 
-  // (none on the Ferris wheel's platform on the sand: x 54-86, z -92..-68, see Pier.js)
-  const palmsAt = palmSpots.filter(([x, z]) => !(x > 47 && z < -60 && z > -100));
+  // (none on the Ferris wheel's platform on the sand, x 12-44, z -97..-73, nor along its pier out to
+  // sea, z -85: see Pier.js; and none between the stalls and the wheel)
+  const palmsAt = palmSpots.filter(([x, z]) => !(x > 8 && z < -66 && z > -104) && !(x > 40 && z < -76 && z > -94) && !(x > 15 && x < 24 && z < -5 && z > -30));
   const palmMeshes = [pp.trunk, pp.crown].map((geo) => new THREE.InstancedMesh(geo, mats.silhouette, palmsAt.length));
   const dm = new THREE.Object3D();
   palmsAt.forEach(([x, z], k) => {

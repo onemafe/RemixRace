@@ -177,6 +177,14 @@ def greenhouse(v, st, cab, inset=0.14, taper=0.2):
         th = bh - taper * k
         c = 0.06 * k
         rings.append([(-bh, y, bz), (-th - c * 0.6, y, zt - c), (-th + c, y, zt), (th - c, y, zt), (th + c * 0.6, y, zt - c), (bh, y, bz)])
+    # A / C pillars as wide at their foot as at the roof (parallel edges, not thin triangles)
+    for i, (y, zt) in enumerate(cab):
+        if zt is not None:
+            continue
+        nb = rings[i + 1 if i + 1 < len(rings) and cab[i + 1][1] is not None else i - 1]
+        w = math.dist(nb[1], nb[2])
+        x, _, z = rings[i][5]
+        rings[i][1:5] = [(-x + 0.003, y, z + 0.008), (-x + w, y, z + 0.01), (x - w, y, z + 0.01), (x - 0.003, y, z + 0.008)]
     glass = v.dk("glass")
     caches = {}
 

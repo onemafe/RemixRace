@@ -1,13 +1,14 @@
 // The coast in drop 1, sea on the left all the way:
 //   lighthouse : the landmark of the drop: a big lighthouse on a crag island out in the bay. From the
-//                tunnel exit until the signal is over it stands still in the picture, ahead-left, like
-//                the moon (it keeps its distance from us); then it stays put in the world and we drive
-//                past it under the sea cliff. The road holds still meanwhile (lhBend, World.js: no
-//                sweeps, which would slide a tower that far out across the sea).
-//                Its beam sweeps one turn per 2 bars; on bar 34 it stops,
+//                tunnel exit it stands still in the picture, ahead-left, like the moon (it keeps its
+//                distance from us); halfway through the signal it stays put in the world and we drive
+//                towards it and past it under the sea cliff. The road holds still meanwhile (lhBend,
+//                World.js: no sweeps, which would slide a tower that far out across the sea).
+//                Its beam sweeps one turn per 2 bars; on bar 35 it stops,
 //                swings up onto the clouds and turns pink, throwing the cover onto the cloud deck like a
-//                bat-signal (world/Clouds.js setProjector). Once we are past, the light shifts to warm,
-//                the picture changes to the title card, fades, and the beam comes down and turns again.
+//                bat-signal (world/Clouds.js setProjector), and the picture drifts slowly right. Then the
+//                light shifts to warm and the picture changes to the title card; by the time it fades
+//                the tower has gone out of the frame on the left, and the beam comes down and turns again.
 //   fleet      : party yachts (BridgeLife makeYacht) and big fishing boats strung with lights, cruising
 //                along the shore; the lights dance on the beat, each boat rocks on the kick and fires a
 //                salute (fireworks) as we come alongside. The sea reflects their lights and the lamp.
@@ -32,15 +33,17 @@ const TAU = Math.PI * 2;
 const wrap = (a) => a - Math.round(a / TAU) * TAU;
 
 // lighthouse: x of the crag (the island spans ~100 m either way at this scale); hold = how far ahead
-// it keeps while the signal is on (released on SIGNAL.down[0], then we pass it ~28 beats later)
+// it keeps until RELEASE (then we come up on it: it leaves the frame ~20 beats later, we pass it ~28)
 const LH = { x: -340, hold: 950, scale: 4.2, lampY: 59.5, baseY: -6 };
 const TURN_BEATS = 8; // one sweep of the beam every 2 bars
 // the signal, in song beats: the beam swings up onto the clouds over `up`, the picture lights over
-// `img`; over `swap` pink turns warm and the cover becomes the title card; over `down` it fades and
-// the beam drops back to sweeping the sea
-const SIGNAL = { up: [132, 134], img: [133.5, 134.5], swap: [150, 152], down: [152, 154] };
-// where the picture sits on the deck, relative to us: ahead-left, drifting back as we pass the tower
-const SPOT = { x0: -120, z0: -1000, x1: -230, z1: -800, r: 190 }; // far, so it sits low in the sky
+// `img`; over `swap` pink turns warm and the cover becomes the title card (~22 beats of cover, ~11 of
+// title); over `down` it fades and the beam drops back to sweeping the sea
+const SIGNAL = { up: [136, 138], img: [137.5, 138.5], swap: [160, 162], down: [173, 175] };
+const RELEASE = 152; // beat the tower stops riding along (off screen ~172, passed ~180: before the bridge)
+// where the picture sits on the deck, relative to us: ahead, a little left, drifting slowly right and
+// a little nearer all through the signal
+const SPOT = { x0: -160, z0: -1000, x1: 10, z1: -880, r: 190 }; // far, so it sits low in the sky
 const WARM = new THREE.Color(0xfff1c9);
 const PINK = new THREE.Color(0xff5fb0);
 const AMBER = new THREE.Color(0xffbf6a);
@@ -129,7 +132,7 @@ export class CoastLife {
     });
     lh.scale.setScalar(LH.scale);
     lh.position.set(LH.x, LH.baseY * LH.scale, 0);
-    this.relD = map.distanceAt(map.timeAtBeat(SIGNAL.down[0])); // where it stops riding along
+    this.relD = map.distanceAt(map.timeAtBeat(RELEASE)); // where it stops riding along
     this.passS = this.relD + LH.hold; // where it stands for good
     this.lighthouse = lh;
     this.root.add(lh);
@@ -368,8 +371,8 @@ export class CoastLife {
     const col = this._col.copy(WARM).lerp(PINK, pink);
     if (swap > 0 && k > 0) col.lerp(AMBER, swap * (1 - ss(...SIGNAL.down, beat)));
 
-    // where the picture sits on the deck (rides with us, drifting back as we pass)
-    const prog = ss(SIGNAL.img[1], SIGNAL.swap[1], beat);
+    // where the picture sits on the deck (rides with us, drifting right while it's up)
+    const prog = ss(SIGNAL.img[0], SIGNAL.down[1], beat);
     const sx = THREE.MathUtils.lerp(SPOT.x0, SPOT.x1, prog);
     const sz = THREE.MathUtils.lerp(SPOT.z0, SPOT.z1, prog);
     const spot = this._spot.set(camera.position.x + sx, CLOUD_H, camera.position.z + sz);
@@ -543,13 +546,14 @@ function makeSignalPictures() {
   });
   const title = canvas((g) => {
     ring(g);
+    // just the artists: the song's two, a rule, the remix's two
     text(g, [
-      ['PAYTA & FMSAO', 170, 40],
-      ['НА ЛОБОВОМ', 262, 58],
-      ['СТЕКЛЕ', 330, 58],
+      ['PAYTA & FMSAO', 196, 46],
+      ['OPHANIM', 306, 46],
+      ['& DIONE', 360, 46],
     ]);
     g.fillStyle = '#fff';
-    g.fillRect(N / 2 - 90, 392, 180, 6);
+    g.fillRect(N / 2 - 90, 248, 180, 6);
   });
   // the real cover, if it's there (a plain Image, outside the loading manager: a missing file must not
   // hold the start button), clipped to the disc

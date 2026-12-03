@@ -2,8 +2,8 @@
 //   fade in from black, letterbox + title card through the intro, a tension squeeze in the last two
 //   bars before the kick, then a flash and the bars snap open on the first kick (bar 16).
 //   In the outro the bars come back, the credits return and the picture fades to black.
-//   On phones the bars only frame the intro, and deeper there (no squeeze before drop 2, no bars in
-//   the outro; the vignette still closes in). As the bars open, the two screen halves light up for a
+//   On phones the bars only frame the intro, and deeper there (no bars in the outro; the vignette
+//   still closes in). As the bars open, the two screen halves light up for a
 //   few bars to show the touch control (hold a half to steer); the half being held glows brighter.
 import { KICK_IN } from '../core/TrackMap.js';
 
@@ -32,9 +32,6 @@ export class Cinema {
   update(beat, pulse = 0, steer = 0) {
     const end = this.end;
 
-    // build-up into drop 2: the frame closes in
-    const bu = ss(248, 255.7, beat) * (beat < 256 ? 1 : 0);
-
     // black: fade in over the first 4 bars (with the music's own fade-in), fade out over the last 3
     const black = Math.max(1 - ss(0, 16, this.map.S(beat)), ss(end - 12, end - 1, beat));
 
@@ -45,11 +42,10 @@ export class Cinema {
     lb *= 1 - ss(KICK_IN, KICK_IN + 1.5, beat);
     const S = (b) => this.map.S(b); // short edit: the outro ramp is squeezed, not cut
     if (this.phone) lb *= 1.6; // 11 vh reads as a thin line on a phone
-    else lb = Math.max(lb, 11 * ss(S(400), S(430), S(beat)), 9 * bu);
+    else lb = Math.max(lb, 11 * ss(S(400), S(430), S(beat)));
 
     // flash on the first kick
-    let fl = beat >= KICK_IN ? Math.exp(-(beat - KICK_IN) * 2.2) * 0.75 : 0;
-    if (beat >= 256) fl = Math.max(fl, Math.exp(-(beat - 256) * 1.8) * 0.85); // drop 2: the city switches on
+    const fl = beat >= KICK_IN ? Math.exp(-(beat - KICK_IN) * 2.2) * 0.75 : 0;
 
 
     // vignette tightens before the kick
@@ -64,9 +60,9 @@ export class Cinema {
     this.fade.style.opacity = black.toFixed(3);
     this.top.style.height = this.bot.style.height = `${lb.toFixed(2)}vh`;
     this.flash.style.opacity = fl.toFixed(3);
-    this.vignette.style.opacity = Math.max(beat < KICK_IN || beat > 400 ? vig : 0.25, 0.85 * bu).toFixed(3);
+    this.vignette.style.opacity = (beat < KICK_IN || beat > 400 ? vig : 0.25).toFixed(3);
     this.title.style.opacity = Math.max(t1, t2).toFixed(3);
-    this.title.classList.toggle('end', t2 > t1); // end credits sit at the top: the cars are below
+    this.title.classList.toggle('end', t2 > t1); // end credits sit top left: the cars are below, the wheel in the middle
 
     if (this.phone) {
       // touch hint: in during the squeeze, full on the kick, gone 4 bars later

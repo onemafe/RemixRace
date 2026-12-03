@@ -47,11 +47,11 @@ const wireVert = /* glsl */ `
 const wireFrag = /* glsl */ `
   uniform vec3 uColor, uFog;
   uniform float uGlow, uFogNear, uFogFar;
-  uniform vec2 uGaps[4]; // road-distance ranges without power lines on this side
+  uniform vec2 uGaps[6]; // road-distance ranges without power lines on this side
   varying float vDepth;
   varying float vS;
   void main() {
-    for (int i = 0; i < 4; i++) if (vS > uGaps[i].x && vS < uGaps[i].y) discard;
+    for (int i = 0; i < 6; i++) if (vS > uGaps[i].x && vS < uGaps[i].y) discard;
     // a wire right by the camera (the serpentine swings them overhead) would bloom into a wide band:
     // its glow fades in over the first metres
     vec3 c = vec3(0.015, 0.012, 0.03) + uColor * uGlow * smoothstep(4.0, 30.0, vDepth);
@@ -64,6 +64,9 @@ export class PowerLines {
     this.map = map;
     this.biomes = biomes;
     this.wires = [];
+    // the right line ends on the last pole by our stall in the end lot: beyond it the Ferris wheel
+    // stands straight ahead (EndLot / Pier.js), and the poles and wires would cross the final shot
+    const rEnd = PHASE + Math.floor((map.endDistance + 5 - PHASE) / SPAN) * SPAN;
     // gaps per side: merged biome ranges where this side has no lines
     const gaps = SIDES.map((side) => {
       const out = [];
@@ -74,10 +77,10 @@ export class PowerLines {
         else out.push(new THREE.Vector2(b.s0, b.s1));
       }
       if (side.key === 'R') {
-        out.push(new THREE.Vector2(-1e9, 110));
+        out.push(new THREE.Vector2(-1e9, 110), new THREE.Vector2(rEnd, 1e12));
       }
-      while (out.length < 4) out.push(new THREE.Vector2(1e12, 1e12));
-      return out.slice(0, 4);
+      while (out.length < 6) out.push(new THREE.Vector2(1e12, 1e12));
+      return out.slice(0, 6);
     });
     const zc = -(AHEAD - BEHIND) / 2;
     const geo = new THREE.BoxGeometry(0.07, 0.07, STRIP_LEN, 1, 1, 400);
@@ -124,7 +127,7 @@ export class PowerLines {
       place: (i, v, o) => {
         const ps = i * SPAN + PHASE;
         if (!biomes.at(ps).lines[SIDES[v].key]) return false;
-        if (v === 1 && ps < 110) return false;
+        if (v === 1 && (ps < 110 || ps > rEnd + 1)) return false;
         o.position.x = SIDES[v].x;
         o.userData.dz = PHASE;
         return true;

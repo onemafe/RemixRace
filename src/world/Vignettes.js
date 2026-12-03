@@ -7,10 +7,13 @@
 //                 bridge), with splashes on take-off and landing. Where the bridge starts (deck still
 //                 low over the water on both sides) they leap right across the road ahead of us, one
 //                 per beat from alternate sides, as the break comes in
-//   coast yacht : the bridge's party yacht (makeYacht) cruising along the coast
-//   stunt plane : the dawn banner plane (SkyLife makePropPlane) as a stunt plane in the break: it
-//                 overtakes low over our heads in the dark of the build-up, does a barrel roll trailing
-//                 pink smoke (one bar, landing on the drop's downbeat), and climbs away over the city
+//   coast yacht : the bridge's party yacht (makeYacht) cruising along the coast, out beyond the pod;
+//                 as we come up on it a few dolphins leap right over it from the open sea, one after
+//                 another, and join the pod
+//   stunt plane : the dawn banner plane (SkyLife makePropPlane) as a stunt plane on drop 2: right as
+//                 the drop hits it bursts into the frame from behind and above us (a little from the
+//                 left), slows to a little faster than us, does a barrel roll trailing pink smoke and
+//                 climbs away over the city
 // Everything is a function of song position (seek-safe), hidden outside its window, no shadows.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -45,9 +48,15 @@ const POD_SCALE = 1.8; // bigger than life, so they read at night from the road
 // spot CROSS metres ahead of where we are at the launch (fixed on the road: we close in as it flies)
 const LEAPS = { beats: [191, 192, 193, 194, 195, 196, 197], dur: 2.2, cross: 110, X: 28, H: 10, scale: 1.8 };
 const YACHT_PASS = 176; // beat we pass the coast yacht
-// stunt plane: overtakes us in the build-up, its barrel roll lands on the drop (beat 256), then it
-// climbs away over the city in the first bars of drop 2. Times in the pose are relative to b0.
-const PLANE = { b0: 245, roll: [252, 256], smoke: 250, b1: 264 };
+const YACHT_X = -50; // its course: beyond the pod (33-45 m out), so they never swim through its hull
+// dolphins leaping over the coast yacht, crosswise from the sea side to the shore side: launch beats,
+// where along its hull they cross it (its local z; the mast stands at +1), the arc's ends either side
+// of its course and its height (the upper deck is 5.5 m, the mast 12.5 m)
+const OVER = { beats: [171.5, 172.25, 173, 173.75], at: [-11, 9, -5, 13], dur: 1.6, from: -14, to: 12, H: 10, scale: 1.8 };
+// stunt plane on drop 2 (beat 256): it starts just behind the camera (out of sight, also of the
+// build-up's dolly zoom, which ends on the drop) at 40 m/s more than us, comes over into the frame
+// half a beat after the downbeat and slows to 12 m/s more, rolls over `roll`, then climbs away
+const PLANE = { b0: 255.5, roll: [258, 261], smoke: 256.8, b1: 271 };
 
 function vcol(g, color) {
   const c = new THREE.Color(color);
@@ -238,6 +247,10 @@ export class Vignettes {
     }
     this.glider.visible = gv;
 
+    // (where the coast yacht is: the dolphins leap over it)
+    const ys = this.yachtS + 30 * (t - this.yachtT); // cruising our way: it stays in view for a while
+    const yrel = ys - D;
+
     // ---------------------------------------------------------------- dolphins
     let nd = 0;
     let ns = 0;
@@ -300,6 +313,32 @@ export class Vignettes {
       }
     });
 
+    // leaps over the coast yacht: out of the sea beyond it, over its deck, into the water on our side
+    OVER.beats.forEach((b, i) => {
+      const f = (beat - b) / OVER.dur;
+      const z = OVER.at[i] - yrel;
+      const span = OVER.to - OVER.from;
+      if (f >= 0 && f <= 1 && nd < 8) {
+        const x = YACHT_X + OVER.from + span * f;
+        const y = -1.4 + OVER.H * Math.sin(Math.PI * f);
+        const pitch = Math.atan2(OVER.H * Math.PI * Math.cos(Math.PI * f), span) * 1.3;
+        this._e.set(pitch, -Math.PI / 2, -0.25 * Math.sin(Math.PI * f), 'YXZ'); // nose towards +x (the shore)
+        this._q.setFromEuler(this._e);
+        this._m.compose(this._p.set(x, y, z), this._q, this._s.setScalar(OVER.scale));
+        this.dolphins.setMatrixAt(nd++, this._m);
+        this._e.order = 'XYZ';
+      }
+      for (const [a, x] of [[f, YACHT_X + OVER.from], [f - 1, YACHT_X + OVER.to]]) {
+        const k2 = (a * OVER.dur) / 0.6;
+        if (k2 < 0 || k2 > 1 || ns >= 16) continue;
+        this._q.identity();
+        this._m.compose(this._p.set(x, -1.0, z), this._q, this._s.set(3 + 8 * k2, 1, 3 + 8 * k2));
+        this.splash.setMatrixAt(ns, this._m);
+        this.splash.setColorAt(ns, this._c.setScalar((1 - k2) * 2));
+        ns++;
+      }
+    });
+
     this.dolphins.count = nd;
     this.splash.count = ns;
     this.dolphins.instanceMatrix.needsUpdate = true;
@@ -307,11 +346,9 @@ export class Vignettes {
     if (this.splash.instanceColor) this.splash.instanceColor.needsUpdate = true;
 
     // ---------------------------------------------------------------- coast yacht
-    const ys = this.yachtS + 30 * (t - this.yachtT); // cruising our way: it stays in view for a while
-    const yrel = ys - D;
     this.yacht.visible = D > this.coast.s0 - 500 && D < this.coastEnd && yrel > -120 && yrel < 600;
     if (this.yacht.visible) {
-      this.yacht.position.set(-36, -1.4 + Math.sin(t * 1.3) * 0.15, -yrel); // right off the beach (water from 32 m)
+      this.yacht.position.set(YACHT_X, -1.4 + Math.sin(t * 1.3) * 0.15, -yrel); // out beyond the dolphins
       this.yacht.rotation.set(0, -0.05, Math.sin(t * 0.9) * 0.02);
       danceLights(this.yachtLights, beat, c.hat);
     }
@@ -340,7 +377,7 @@ export class Vignettes {
         const age = j / this.SMOKE;
         this._m.compose(this._p.set(Q.x, Q.y - 0.3, D0 - sThen), camera.quaternion, this._s.setScalar(1.4 + 5 * age));
         this.smoke.setMatrixAt(nsm, this._m);
-        this.smoke.setColorAt(nsm, this._c.copy(this._pink).multiplyScalar((1 - age) * 0.55 * (1 - 0.25 * (c.buildup || 0))));
+        this.smoke.setColorAt(nsm, this._c.copy(this._pink).multiplyScalar((1 - age) * 0.55));
         nsm++;
       }
     }
@@ -354,13 +391,14 @@ export class Vignettes {
     const spb = this.map.spb;
     const b0 = PLANE.b0;
     const up = PLANE.roll[1]; // climbs away once the roll is done
-    const rel = -70 + 30 * (b - b0) * spb + 40 * ss(up, PLANE.b1, b) * (b - up) * spb;
+    const tau = Math.max(0, b - b0) * spb; // seconds since it set off
+    const rel = -6 + 12 * tau + 38 * (1 - Math.exp(-tau)) + 40 * ss(up, PLANE.b1, b) * (b - up) * spb;
     const roll = Math.PI * 2 * ss(PLANE.roll[0], PLANE.roll[1], b);
     const climb = 0.35 * ss(up, up + 2, b);
     // barrel roll: a helix around the flight line (to the left and over the top)
     const R = 5;
-    const x = -10 * (1 - ss(b0, b0 + 6, b)) + R * Math.sin(roll);
-    const y = 20 - 6 * ss(b0, b0 + 5, b) + R * (1 - Math.cos(roll)) + 30 * ss(up, PLANE.b1, b);
+    const x = -12 * (1 - ss(b0, b0 + 5, b)) + R * Math.sin(roll);
+    const y = 20 - 6 * ss(b0, b0 + 3, b) + R * (1 - Math.cos(roll)) + 30 * ss(up, PLANE.b1, b);
     return { rel, x, y, roll, climb };
   }
 

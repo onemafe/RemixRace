@@ -139,10 +139,10 @@ export class SkyLife {
     // ---- banner plane (beach, dawn)
     this.banner = this._makeBanner();
     scene.add(this.banner.root);
-    // metres ahead of us (rel) and across the road (x), by beat: it holds ~95 m ahead (any further and
-    // the dawn haze washes the letters out) and crosses from right to left, the plane entering just
-    // off the right edge, the banner leaving off the left
-    this.bannerPath = { b0: 380, b1: 422, rel0: 100, rel1: 90, x0: 140, x1: -175, y: 24 };
+    // metres ahead of us (rel) and across the road (x), by beat: it holds ~55 m ahead (further out the
+    // dawn haze and the sun's glare wash it out) and high enough to clear the glow round the low sun,
+    // crossing from right to left, the plane entering off the right edge, the banner leaving off the left
+    this.bannerPath = { b0: 380, b1: 422, rel0: 58, rel1: 52, x0: 80, x1: -100, y: 19 };
 
     this._v = new THREE.Vector3();
     this._q = new THREE.Vector3();

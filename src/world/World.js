@@ -3,6 +3,7 @@
 // slides toward +Z; an object located at road distance s is drawn at z = D - s.
 import * as THREE from 'three';
 import { bendUniforms, elev } from '../render/bend.js';
+import { TOON } from '../render/toon.js';
 import { PALETTE } from './palette.js';
 import { themed, ch } from '../theme.js';
 import {
@@ -182,16 +183,19 @@ export class World {
     this.sky.renderOrder = -2;
     this.scene.add(this.sky);
 
-    // Environment map from the sky so the car body picks up the pink horizon.
+    // Environment map from the sky so the car body picks up the pink horizon (only for ?mat=pbr: the
+    // toon material, render/toon.js, computes the sky's light and reflections from the sky colours)
     const envScene = new THREE.Scene();
     envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMat));
     this.envScene = envScene;
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    this.scene.environment = pmrem.fromScene(envScene, 0.02).texture;
-    // the one environment level for every lit material (material.envMapIntensity is ignored when the
-    // map comes from scene.environment); render/look.js `env` dims it further on matte things
-    this.scene.environmentIntensity = 0.6;
-    pmrem.dispose();
+    if (!TOON) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      this.scene.environment = pmrem.fromScene(envScene, 0.02).texture;
+      // the one environment level for every lit material (material.envMapIntensity is ignored when the
+      // map comes from scene.environment); render/look.js `env` dims it further on matte things
+      this.scene.environmentIntensity = 0.6;
+      pmrem.dispose();
+    }
 
     // stars
     const n = 900;

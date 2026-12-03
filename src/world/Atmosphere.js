@@ -7,6 +7,7 @@ import { skyFogUniforms } from '../render/bend.js';
 import { neon, setGlow } from './Factories.js';
 import { theme, ch } from '../theme.js';
 import { look } from '../render/look.js';
+import { TOON, toonUniforms } from '../render/toon.js';
 
 const C = (hex) => new THREE.Color(hex);
 
@@ -160,6 +161,8 @@ export class Atmosphere {
     w.sunHaloMat.opacity = 0.42 * sunUp;
     u.sunDir.value.copy(this.sunDir);
     u.sunAmt.value = THREE.MathUtils.smoothstep(sel, -0.14, 0.05) * 0.7;
+    toonUniforms.uSkySunDir.value.copy(this.sunDir); // (the toon material's sky light: render/toon.js)
+    toonUniforms.uSkySunCol.value.copy(u.sunCol.value).multiplyScalar(u.sunAmt.value);
 
     // fog = the sky at the horizon (same formula as the sky shader at h = 0)
     const glow = u.glow.value;
@@ -227,7 +230,7 @@ export class Atmosphere {
     // but the PMREM filtering isn't (a fixed 256 px cube, ~25 ms of GPU): rebuilt every second, as it
     // was, it dropped a frame every second on a phone. The sky drifts slowly between its keys, so this
     // is every ~10-30 s (more often through the dawn and a theme crossfade).
-    if (this._envChanged(u)) {
+    if (!TOON && this._envChanged(u)) { // (the toon material has no environment map)
       const flash = u.flash.value; // never bake a lightning flash into it
       u.flash.value = 0;
       const rt = this.pmrem.fromScene(w.envScene, 0.02);

@@ -319,7 +319,9 @@ const startBtn = document.getElementById('startBtn');
 // loads go through THREE.DefaultLoadingManager and were started synchronously above), then a warm-up
 // that compiles every shader and uploads every texture, so nothing stalls the first time it shows up.
 const prog = { audio: 0, models: 0 };
+let audioDone = false;
 const showProgress = () => {
+  if (audioDone) return; // past the download: the label says "Подготовка…"
   const p = Math.round((0.9 * prog.audio + 0.1 * prog.models) * 100);
   startBtn.textContent = `Загрузка… ${p}%`;
 };
@@ -398,15 +400,24 @@ async function warmUp() {
   }
 }
 
-Promise.all([conductor.load((p) => ((prog.audio = p), showProgress())), modelsLoaded])
-  .then(async () => {
-    startBtn.textContent = 'Подготовка…';
-    await new Promise((r) => requestAnimationFrame(r)); // let the label paint
-    try {
-      await warmUp();
-    } catch (err) {
-      console.warn('warm-up failed', err);
-    }
+// The warm-up only needs the models, so it runs while the music (most of the download) is still coming
+// in: on a phone network the shader compile is hidden behind the download instead of following it.
+const audioLoaded = conductor
+  .load((p) => ((prog.audio = p), showProgress()))
+  .then(() => {
+    audioDone = true;
+    startBtn.textContent = 'Подготовка…'; // (if the warm-up is still going)
+  });
+const warmedUp = modelsLoaded.then(async () => {
+  await new Promise((r) => requestAnimationFrame(r)); // let the label paint
+  try {
+    await warmUp();
+  } catch (err) {
+    console.warn('warm-up failed', err);
+  }
+});
+Promise.all([audioLoaded, warmedUp])
+  .then(() => {
     startBtn.disabled = false;
     startBtn.textContent = 'Поехали';
   })

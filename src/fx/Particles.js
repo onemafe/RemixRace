@@ -9,6 +9,7 @@ import { bendMaterial } from '../render/bend.js';
 import { radialTexture } from '../world/Factories.js';
 import { hash, laneX } from '../world/road.js';
 import { ch } from '../theme.js';
+import { sendRange } from '../render/sendInstances.js';
 
 function pointsMat(size, blending = THREE.NormalBlending, fog = true) {
   return bendMaterial(
@@ -161,8 +162,8 @@ export class Spray {
     this.p = keep;
     const g = this.lines.geometry;
     g.setDrawRange(0, n * 2);
-    g.attributes.position.needsUpdate = true;
-    g.attributes.color.needsUpdate = true;
+    sendRange(g.attributes.position, n * 2);
+    sendRange(g.attributes.color, n * 2);
     this.lines.visible = n > 0;
 
     // ---- mist: a few soft puffs that rise and spread behind the car. Born behind the bumper: a puff is a

@@ -12,6 +12,7 @@ import { laneX, AHEAD, BEHIND } from '../world/road.js';
 import { APPEAR, SHOT } from './PinkCompanion.js';
 import { ch } from '../theme.js';
 import { whiteAlphaTexture } from '../render/canvasTex.js';
+import { sendInstances } from '../render/sendInstances.js';
 
 // pitch class -> lane: the root (C#) runs down the middle, the riff swings around it
 const PC_LANE = { 1: 2, 3: 1, 4: 1, 5: 1, 6: 3, 7: 3, 8: 0, 9: 0, 10: 4, 11: 4, 0: 4, 2: 2 };
@@ -181,8 +182,7 @@ export class BassRoll {
     }
     for (const m of [this.discs, this.labels, this.rims]) {
       m.count = n;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      sendInstances(m);
     }
 
     // rings expand and fade where the record was caught (they stay on the road and slide back)

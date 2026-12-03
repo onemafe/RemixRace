@@ -20,6 +20,7 @@ import { glowMat, makeShadowMaterial, crease, CREASE } from '../world/Factories.
 import { LANES, laneX, AHEAD, BEHIND, hash } from '../world/road.js';
 import { SPECIAL, surfaceAt, buildSpecialModels, PARTY_CONES } from './SpecialCars.js';
 import { ch } from '../theme.js';
+import { sendInstances } from '../render/sendInstances.js';
 
 const CAR_HALF_W = 0.95;
 const CAR_HALF_L = 2.2;
@@ -599,23 +600,19 @@ export class Traffic {
     }
     for (const m of [this.bodies, this.cabins, this.tails, this.strips, this.shadows]) {
       m.count = m === this.shadows ? n : nb;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      sendInstances(m);
     }
     for (const type of Object.keys(SPECIAL)) {
       for (const m of Object.values(SP[type])) {
         m.count = cnt[type];
-        m.instanceMatrix.needsUpdate = true;
-        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+        sendInstances(m);
       }
     }
     SP.pool.count = this._np;
-    SP.pool.instanceMatrix.needsUpdate = true;
-    if (SP.pool.instanceColor) SP.pool.instanceColor.needsUpdate = true;
+    sendInstances(SP.pool);
     for (const m of [SP.cones, SP.rings]) {
       m.count = cones;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      sendInstances(m);
     }
     this.ground = ground;
     this.kick = kick;
@@ -624,8 +621,7 @@ export class Traffic {
         if (SPECIAL[type]) continue;
         for (const m of Object.values(T)) {
           m.count = cnt[type];
-          m.instanceMatrix.needsUpdate = true;
-          if (m.instanceColor) m.instanceColor.needsUpdate = true;
+          sendInstances(m);
         }
       }
     }

@@ -15,6 +15,7 @@ import { loadParts, partOf, radialTexture } from './Factories.js';
 import { hash, AHEAD } from './road.js';
 import { SPAN, PHASE, SIDES, SLOTS } from './PowerLines.js';
 import { GullFlock } from './GullFlock.js';
+import { sendInstances, sendRange } from '../render/sendInstances.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const MAX_BIRDS = 160;
@@ -233,7 +234,7 @@ export class Birds {
     }
     for (const m of [this.bodies, this.wingL, this.wingR]) {
       m.count = n;
-      m.instanceMatrix.needsUpdate = true;
+      sendInstances(m);
     }
   }
 
@@ -326,7 +327,7 @@ export class Birds {
     }
     const g = this.ff.geometry;
     g.setDrawRange(0, n);
-    g.attributes.position.needsUpdate = true;
-    g.attributes.color.needsUpdate = true;
+    sendRange(g.attributes.position, n);
+    sendRange(g.attributes.color, n);
   }
 }

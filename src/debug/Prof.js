@@ -16,6 +16,12 @@
 // A long frame whose previous frame was short in JS and sent nothing big was held up by the GPU, or by
 // the browser (garbage collection, compositing) outside our code. A long frame after "+prog" waited for
 // a shader to compile; after "tex" for a texture upload.
+// Beat: main.js sets prof.beat each frame; the strip marks every beat (white tick) and half beat (grey),
+// and a long frame shows the beat phase of the frame before it (@0.50 = on the off-beat), to see if the
+// hitches follow the music. Main: a timer ticks every ~4 ms; "main N" is the longest the main thread went
+// without running it since the frame before. N about the frame's length: the thread was busy (style /
+// layout of the HTML overlays, garbage collection, other tasks); N small: the frame waited on the GPU or
+// the browser's compositor with the thread free.
 // The header shows the build (the bundle's hash), to tell a fresh page from a cached one.
 // (The profiler itself allocates next to nothing per frame, so it doesn't bring on collections.)
 const q = new URLSearchParams(location.search);
@@ -57,6 +63,19 @@ class Prof {
     this.g = this.cv.getContext('2d');
 
     this.dts = new Float32Array(N); // frame intervals, a ring
+    this.ticks = new Uint8Array(N); // 2: a beat started this frame, 1: a half beat
+    this.beat = 0; // (main.js) the song beat of this frame
+    this.prevBeat = 0;
+    // main thread pulse: the longest gap between timer ticks since the last frame start
+    this.mt = 0;
+    this.tick = now();
+    const tick = () => {
+      const t = now();
+      if (t - this.tick > this.mt) this.mt = t - this.tick;
+      this.tick = t;
+      setTimeout(tick, 4);
+    };
+    setTimeout(tick, 4);
     this.head = 0;
     this.lastRaf = 0;
     this.sums = {}; // lap -> { sum, max, n } over the current second (CPU, and gpu <pass>)
@@ -97,6 +116,8 @@ class Prof {
   // (main.js) start of a drawn frame; raf = the requestAnimationFrame timestamp
   start(raf) {
     const io = this.io;
+    const gap = now() - this.tick; // (the gap still open now counts too)
+    if (gap > this.mt) this.mt = gap;
     if (this.lastRaf) {
       const dt = raf - this.lastRaf;
       this.dts[this.head] = dt;
@@ -108,6 +129,7 @@ class Prof {
       this.ioSec[k] += io[k];
       io[k] = 0;
     }
+    this.mt = 0;
     this.lastRaf = raf;
     for (const k in this.cur) this.cur[k] = 0;
     this.f0 = this.lap0 = now();
@@ -125,6 +147,7 @@ class Prof {
       else if (v > bv) [b, bv] = [k, v];
     }
     let s = `${dt.toFixed(0)} ms  js ${fmt(this.prevJs)} (${a} ${fmt(av)}${b ? `, ${b} ${fmt(bv)}` : ''})`;
+    s += ` main ${this.mt.toFixed(0)} @${(((this.prevBeat % 1) + 1) % 1).toFixed(2)}`;
     if (io.prog) s += ` +prog ${io.prog}`;
     if (io.tex) s += ` tex ${io.tex}×${kb(io.texPx * 4)}`;
     if (io.buf > 65536) s += ` buf ${kb(io.buf)}`;
@@ -154,6 +177,9 @@ class Prof {
     }
     this._add('js', js);
     this.prevJs = js;
+    const i = (this.head + N - 1) % N; // this frame's slot in the strip
+    this.ticks[i] = Math.floor(this.beat) !== Math.floor(this.prevBeat) ? 2 : Math.floor(this.beat * 2) !== Math.floor(this.prevBeat * 2) ? 1 : 0;
+    this.prevBeat = this.beat;
     this._strip();
     if (now() - this.t1 >= 1000) this._text();
   }
@@ -220,7 +246,12 @@ class Prof {
     g.fillRect(0, Math.round(y(33.3)), W, 1);
     g.fillRect(0, Math.round(y(50)), W, 1);
     for (let i = 0; i < N; i++) {
-      const dt = this.dts[(this.head + i) % N];
+      const k = (this.head + i) % N;
+      if (this.ticks[k]) {
+        g.fillStyle = this.ticks[k] === 2 ? '#fff' : '#888';
+        g.fillRect(i * 2, 0, 2, 8);
+      }
+      const dt = this.dts[k];
       if (!dt) continue;
       g.fillStyle = dt < 20 ? '#5fd16a' : dt < 37 ? '#f2c94c' : '#ff5a5a';
       const top = y(dt);

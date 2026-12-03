@@ -213,6 +213,7 @@ function frame(now) {
   const fxState = fx.update(t);
   const playing = running && !conductor.paused;
   const B = fxState.beat;
+  if (prof) prof.beat = B;
   player.update(running && !conductor.paused ? dt : 0, D, speed, B);
   // build-up into drop 2 (last 2 bars of the break): the camera does a dolly zoom (CameraRig) and the
   // rain hangs in the air; on the drop the city's searchlights and windows flare up

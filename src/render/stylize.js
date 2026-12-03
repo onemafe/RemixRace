@@ -238,7 +238,28 @@ const KEY_LIGHT_BEGIN =
   'gToon = uStToon.x;\n' +
   'gCloud = uCloudShadow > 0.001 ? 1.0 - uCloudShadow * cloudShadowAt( vCloudW ) : 1.0;\n' +
   '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )';
-const LIGHTS_BEGIN = THREE.ShaderChunk.lights_fragment_begin
+// Point and spot lights that are off (colour x intensity = 0: the shared pool's lights between the
+// lots and the tunnel, the pink car's beam most of the time) are skipped. The test is the same for
+// every pixel of a draw, so the GPU really skips the work, and an unlit light added nothing anyway.
+function skipDarkLights(chunk, light) {
+  const head = `${light} = ${light}s[ i ];`;
+  const start = chunk.indexOf(head);
+  const call = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+  const end = start < 0 ? -1 : chunk.indexOf(call, start);
+  if (end < 0) {
+    console.warn(`stylize: ${light} loop not found (three.js changed); dark lights are not skipped`);
+    return chunk;
+  }
+  return (
+    chunk.slice(0, start) +
+    `${head}\n\t\tif ( ${light}.color.r + ${light}.color.g + ${light}.color.b > 0.0 ) {` +
+    chunk.slice(start + head.length, end + call.length) +
+    '\n\t\t}' +
+    chunk.slice(end + call.length)
+  );
+}
+
+const LIGHTS_BEGIN = skipDarkLights(skipDarkLights(THREE.ShaderChunk.lights_fragment_begin, 'pointLight'), 'spotLight')
   .replace(SHADOW_LINE, SHADOW_CAPTURE)
   .replace('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', 'gToon = uStToon.x * uStToon.w;\n#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )')
   .replace('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )', KEY_LIGHT_BEGIN);

@@ -27,6 +27,8 @@ const WINK_DOWN = 1.0; // beats to close (~0.5 s, a real pop-up motor's pace)
 const WINK_HOLD = 0.4; // beats shut
 const WINK_UP = 1.1; // beats to rise again
 const FLASHES = [236.55, 237.56]; // the headlight flashes after the wink (guitar notes)
+// beats she takes to speed off after the shot (600 m ahead, out of sight, by the end of it)
+const LEAVE = 13;
 
 // A pop-up motor: it spins up quickly, runs at a steady pace and stops hard on its end stop, so the
 // travel is a trapezoid in speed (ramps of RAMP at each end), not a soft ease.
@@ -112,7 +114,7 @@ export class PinkCompanion {
     const [a, b] = SHOT;
     let z = 40 - 45 * ss(APPEAR, a - 2.5, beat) + 3.5 * ss(a - 3, a, beat);
     z -= 2.5 * ss(a, b, beat);
-    z -= 600 * ss(b, b + 10, beat) ** 2;
+    z -= 600 * ss(b, b + LEAVE, beat) ** 2;
     return z;
   }
 
@@ -127,7 +129,7 @@ export class PinkCompanion {
   }
 
   update(dt, t, beat, D, playerX) {
-    const vis = beat >= APPEAR && beat < SHOT[1] + 10;
+    const vis = beat >= APPEAR && beat < SHOT[1] + LEAVE;
     this.car.visible = vis;
     this.shadow.visible = vis;
     if (!vis) {

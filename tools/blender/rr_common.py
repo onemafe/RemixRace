@@ -53,6 +53,9 @@ class Part:
     def __init__(self, coll, name, material):
         self.coll, self.name, self.material = coll, name, material
         self.bm = bmesh.new()
+        # faces flagged here keep their winding through build() (see keep); made up front, as adding a
+        # layer later invalidates the BMFace references held by the caller
+        self._keep = self.bm.faces.layers.int.new("rr_keep")
 
     def box(self, size, loc, rot=(0, 0, 0)):
         mtx = Matrix.Translation(loc) @ Euler(rot).to_matrix().to_4x4() @ Matrix.Diagonal((*size, 1))
@@ -74,12 +77,23 @@ class Part:
             self.bm.faces.new(list(reversed(vr[0])))
             self.bm.faces.new(vr[-1])
 
-    def quad(self, pts):
-        self.bm.faces.new([self.bm.verts.new(p) for p in pts])
+    def quad(self, pts, keep=False):
+        f = self.bm.faces.new([self.bm.verts.new(p) for p in pts])
+        if keep:
+            self.keep(f)
+        return f
+
+    def keep(self, face):
+        """exempt a face from build()'s normal recalculation: its winding is already outward. For open
+        sheets (a lone windscreen quad, a cabin's glass strips), where recalc_face_normals can only
+        guess and turns some of them inside out (back-face culled: a hole in the car)"""
+        face[self._keep] = 1
 
     def build(self, location=(0, 0, 0)):
         me = bpy.data.meshes.new(self.name)
-        bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
+        faces = [f for f in self.bm.faces if not f[self._keep]]
+        bmesh.ops.recalc_face_normals(self.bm, faces=faces)
+        self.bm.faces.layers.int.remove(self._keep)
         self.bm.normal_update()
         self.bm.to_mesh(me)
         self.bm.free()

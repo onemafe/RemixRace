@@ -172,7 +172,9 @@ def cab(v, u_back, u_front, y0, y1, hw, col=WHITE):
         ring = [(-s * hw, y0, z)] + ring + [(s * hw, y0, z)]
         rings.append(ring)
     v.loft("Body", col, rings)
-    v.p("Dark", GLASS).quad([G(-hw * 0.85, y1 - 1.05, zf + 0.06), G(hw * 0.85, y1 - 1.05, zf + 0.06), G(hw * 0.82, y1 - 0.45, zf + 0.2), G(-hw * 0.82, y1 - 0.45, zf + 0.2)])
+    # windscreen, wound outward (a lone quad: the normal recalc could only guess, and turned the tow
+    # truck's inside out)
+    v.p("Dark", GLASS).quad([G(-hw * 0.85, y1 - 1.05, zf + 0.06), G(-hw * 0.82, y1 - 0.45, zf + 0.2), G(hw * 0.82, y1 - 0.45, zf + 0.2), G(hw * 0.85, y1 - 1.05, zf + 0.06)], keep=True)
     for sx in (-1, 1):
         v.box("Dark", GLASS, sx * hw - 0.02, sx * hw + 0.02, y1 - 1.0, y1 - 0.4, zf + 0.6, zf + 1.4, r=0.03)
         v.box("Dark", STEEL, sx * (hw + 0.05), sx * (hw + 0.12), y1 - 1.1, y1 - 0.4, zf + 0.35, zf + 0.42)  # mirror arm

@@ -1,12 +1,12 @@
 // Camera, as a function of song position (so it is seek-safe), with three shots:
 //   intro  : 3/4 front view of the parked car, orbits round to the chase position as the car pulls out
 //   chase  : behind and above, lags softly behind lateral moves, no roll, lens widens with speed
-//   dolly  : the build-up into drop 2: a dolly zoom on our car, cut back to the chase on the drop
+//   dolly  : the build-up into drop 2: a dolly zoom on our car, a quick eased fly-back to the chase on the drop
 //   ending : once parked, a slow crane up and back over our car onto the Ferris wheel ahead
 import * as THREE from 'three';
 import { MAX_SPEED, KICK_IN } from '../core/TrackMap.js';
 import { SHOT, ORBIT } from '../traffic/PinkCompanion.js';
-import { elev } from '../render/bend.js';
+import { elev, bendUniforms } from '../render/bend.js';
 
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 
@@ -21,9 +21,22 @@ const CRANE_AFTER_STOP = [4, 60]; // beats after the car stops: final crane
 // away along its own line of sight (it keeps looking at the very same point, the orientation never
 // changes) while the lens closes in step, to DOLLY_PULL times the distance to the car: the car keeps
 // its size and place in the frame while the road and the town behind it swell and flatten, faster
-// and faster; on the drop (DOLLY[1]) it cuts straight back to the chase camera
+// and faster. On the drop (DOLLY[1]) it flies back in to the chase camera over DOLLY_BACK beats: fast,
+// but eased, carrying on for a moment at the speed it had (no cut, no kink), still a dolly zoom.
+// The world bend follows (uBendFrom, render/bend.js), or the bent road would slide the car sideways.
 const DOLLY = [248, 256];
-const DOLLY_PULL = 2.6;
+const DOLLY_PULL = 4;
+const DOLLY_BACK = 2;
+// 0..1: how far into the dolly zoom
+function dollyAt(beat) {
+  if (beat <= DOLLY[0]) return 0;
+  if (beat < DOLLY[1]) return ((beat - DOLLY[0]) / (DOLLY[1] - DOLLY[0])) ** 2; // accelerating into the drop
+  const s = (beat - DOLLY[1]) / DOLLY_BACK;
+  if (s >= 1) return 0;
+  // Hermite from 1 (with the pull's end speed, in s units) to 0 at rest
+  const v0 = (2 * DOLLY_BACK) / (DOLLY[1] - DOLLY[0]);
+  return 2 * s ** 3 - 3 * s * s + 1 + (s ** 3 - 2 * s * s + s) * v0;
+}
 // the end lot: the pink car is parked one stall (3.6 m) to our right. While we pull into our stall the
 // camera eases over to the right, so the shot ends centred on the two cars side by side.
 const PAIR_SHIFT = 1.8; // m: halfway to her stall
@@ -129,13 +142,15 @@ export class CameraRig {
     }
 
     // --- build-up into drop 2: dolly zoom ---
-    const u = beat < DOLLY[1] ? THREE.MathUtils.clamp((beat - DOLLY[0]) / (DOLLY[1] - DOLLY[0]), 0, 1) : 0;
+    const u = dollyAt(beat);
+    bendUniforms.uBendFrom.value = 0;
     if (u > 0) {
-      const m = 1 + (DOLLY_PULL - 1) * u * u; // accelerating into the drop
+      const m = 1 + (DOLLY_PULL - 1) * u;
       // the car's depth along the line of sight; back off along that line so it becomes m times as deep
       const f = this._d.subVectors(this._look, this._pos).normalize();
       const depth = this._car.set(p.x, 0.9, 0).sub(this._pos).dot(f);
       this._pos.addScaledVector(f, -(m - 1) * depth); // (the look point stays where it is)
+      bendUniforms.uBendFrom.value = (m - 1) * depth; // the world bends from where the camera was
       fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) / m));
     }
 

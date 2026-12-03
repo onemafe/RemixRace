@@ -9,6 +9,11 @@ import { patchStylize } from './stylize.js';
 
 export const bendUniforms = {
   uBend: { value: new THREE.Vector2(0, 0) }, // x = left/right curve, y = up/down (hills)
+  // view depth the bend starts from (m). 0, except in the dolly zoom (camera/CameraRig.js): the camera
+  // backs off along its line of sight and the bend keeps starting where the camera was, so the bent
+  // world stays the same and the car keeps its place in the frame (from the camera, offsets grow as
+  // depth^2 and would slide it across the screen m^2 times as far)
+  uBendFrom: { value: 0 },
   // real elevation (the bridge hump): road profile h(s) = H * ss(a0, a1, s) * (1 - ss(b0, b1, s))
   uElevA: { value: new THREE.Vector4(0, 1, 2, 3) }, // a0, a1, b0, b1 (road distance)
   uElevB: { value: new THREE.Vector4(0, 0, 0, 0) }, // H, D (car's road distance), h(D), -
@@ -73,7 +78,7 @@ const PATCH = /* glsl */ `
 {
   vCloudW = transpose( mat3( viewMatrix ) ) * ( mvPosition.xyz - viewMatrix[3].xyz ); // unbent world pos
   mvPosition.xyz += viewMatrix[1].xyz * elevAt( vCloudW );
-  float bz = max(0.0, -mvPosition.z);
+  float bz = max(0.0, -mvPosition.z - uBendFrom);
   mvPosition.xy += uBend * bz * bz;
   gl_Position = projectionMatrix * mvPosition;
 }
@@ -102,6 +107,7 @@ const FOG_FRAG = /* glsl */ `
 // vCloudW = unbent world position (sky fog, the lighting in render/stylize.js, cloud shadows)
 const VERT_PARS = /* glsl */ `
 uniform vec2 uBend;
+uniform float uBendFrom;
 varying vec3 vFogDir;
 varying vec3 vCloudW;
 varying float vObjDepth;
@@ -149,10 +155,12 @@ export function bendMaterial(material) {
 // only bends (for geometry that handles the elevation itself, like the ground).
 export const BEND_GLSL = /* glsl */ `
   uniform vec2 uBend;
+  uniform float uBendFrom;
   ${ELEV_GLSL}
   float bendMvFlat(inout vec4 mv) {
     float bz = max(0.0, -mv.z);
-    mv.xy += uBend * bz * bz;
+    float bb = max(0.0, bz - uBendFrom);
+    mv.xy += uBend * bb * bb;
     return bz;
   }
   float bendMv(inout vec4 mv) {

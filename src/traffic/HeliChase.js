@@ -26,7 +26,7 @@ const SHOW_END = 380; // beat the beam stops wandering (end of the peak)
 const LEAVE = [380, 390]; // beats it climbs away
 const SPOT_R = 3.2; // m: half-width of the spot on the road that counts as "in the beam"
 const ON_DELAY = 0.1; // s in the beam before we're on air
-const OFF_DELAY = 1.0; // s out of the beam before the TV cuts away
+const OFF_DELAY = 0.3; // s out of the beam before the TV cuts away
 // the beam's lane walk, one lane at a time (stateless: indexed by the move number)
 const WALK = [2, 3, 4, 3, 2, 1, 0, 1, 2, 1, 2, 3, 4, 3, 2, 1];
 

@@ -358,7 +358,7 @@ export class CoastLife {
     // starts from the bent lamp: view-space offset uBend * depth^2, as in render/bend.js)
     const lampW = this._lampW.set(lh.position.x, lh.position.y + LH.lampY * LH.scale, lh.position.z);
     const v = this._lampB.copy(lampW).applyMatrix4(camera.matrixWorldInverse);
-    const bz = Math.max(0, -v.z);
+    const bz = Math.max(0, -v.z - bendUniforms.uBendFrom.value);
     v.x += bendUniforms.uBend.value.x * bz * bz;
     v.y += bendUniforms.uBend.value.y * bz * bz;
     v.applyMatrix4(camera.matrixWorld);

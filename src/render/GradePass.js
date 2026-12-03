@@ -102,7 +102,10 @@ const shader = {
         float ink = 0.0;
         float crease = 0.0;
         if ((uInk + uCrease.x) * uHasDepth > 0.0) {
-          vec2 o = uTexel * uPx * uInkWidth;
+          // whole texels: the depth texture is read unfiltered, and a fractional offset (phones run at
+          // pixel ratio 1.5) lands on texel borders, so left / right (up / down) round unevenly and the
+          // second difference picks up the depth gradient: crease lines every few rows on the road
+          vec2 o = uTexel * max(1.0, floor(uPx * uInkWidth + 0.5));
           float wc = invDist(vUv);
           float wl = invDist(vUv - vec2(o.x, 0.0));
           float wr = invDist(vUv + vec2(o.x, 0.0));

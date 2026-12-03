@@ -199,7 +199,9 @@ def greenhouse(v, st, cab, inset=0.14, taper=0.2):
         for k in range(6):
             part = v.paint if (k in (1, 3) or (k == 2 and not steep)) else glass
             k1 = (k + 1) % 6
-            part.bm.faces.new((vert(part, a, k), vert(part, a, k1), vert(part, a + 1, k1), vert(part, a + 1, k)))
+            # wound outward by construction; kept out of the normal recalc, which flips some of these
+            # open strips (the sedan's rear window faced inwards: a hole)
+            part.keep(part.bm.faces.new((vert(part, a, k), vert(part, a, k1), vert(part, a + 1, k1), vert(part, a + 1, k))))
     return rings
 
 
@@ -271,7 +273,7 @@ def van():
     v.paint.loft([rsection(*s) for s in st])
     gl = v.dk("glass")
     # windscreen on the nose slope + side cab windows + small rear door windows
-    gl.quad([(-0.88, 2.87, 1.32), (0.88, 2.87, 1.32), (0.84, 2.47, 1.9), (-0.84, 2.47, 1.9)])
+    gl.quad([(-0.88, 2.87, 1.32), (-0.84, 2.47, 1.9), (0.84, 2.47, 1.9), (0.88, 2.87, 1.32)], keep=True)  # (outward winding)
     for sx in (-1, 1):
         v.rbox(gl, (0.02, 1.0, 0.55), (sx * 1.055, 1.95, 1.55), r=0.03)
         v.rbox(gl, (0.02, 1.6, 0.4), (sx * 1.055, -1.6, 1.62), r=0.03)  # rear side windows
@@ -319,7 +321,7 @@ def truck():
     v.paint.loft([rsection(*s) for s in st])
     v.rbox(v.paint, (2.1, 0.9, 0.35), (0, 4.6, 2.72), rot=(math.radians(-14), 0, 0), r=0.08)  # air deflector
     gl = v.dk("glass")
-    gl.quad([(-1.0, 5.98, 1.6), (1.0, 5.98, 1.6), (0.98, 5.86, 2.25), (-0.98, 5.86, 2.25)])
+    gl.quad([(-1.0, 5.98, 1.6), (-0.98, 5.86, 2.25), (0.98, 5.86, 2.25), (1.0, 5.98, 1.6)], keep=True)  # (outward winding)
     for sx in (-1, 1):
         v.rbox(gl, (0.02, 1.0, 0.65), (sx * 1.185, 5.0, 1.95), r=0.03)
         v.rbox(v.dk("trim"), (0.08, 0.06, 0.7), (sx * 1.3, 5.6, 1.9))  # mirror arms

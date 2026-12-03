@@ -35,6 +35,7 @@ import { look, applyLook } from './render/look.js';
 import { wetUniforms, TAIL_N } from './world/RoadMaterial.js';
 import { loading, screens, SHORT, TRACK } from './boot.js';
 import { perfOpts, PerfHud } from './debug/Perf.js';
+import { bendCulling } from './render/cull.js';
 
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const _moonCol = new THREE.Color();
@@ -367,6 +368,8 @@ const modelsLoaded = new Promise((resolve) => {
 // inside a location group (gas station, end lot) only exist while that group is shown, and those groups
 // are never on screen together: warm up the light setups "no lot" and "each lot alone".
 async function warmUp() {
+  // everything is built by now: cull the bent world by what the bend shader shows (render/cull.js)
+  if (perfOpts.cull) bendCulling(scene, shadows.light);
   const groups = new Map(); // top-level group -> its point lights
   scene.traverse((o) => {
     if (!o.isPointLight || o.parent === scene) return;

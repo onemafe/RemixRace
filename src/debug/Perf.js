@@ -8,6 +8,7 @@
 //   shadows=0   the key light casts no shadows
 //   ink=0       no ink outlines / crease lines (the grade pass skips its depth taps)
 //   fxaa=0      no antialiasing pass
+//   cull=0      no culling of the bent world (render/cull.js): everything drawn, as before
 //
 // Frame time is the time between frames, so it shows the GPU as well (the frame waits for it), capped
 // by the screen's refresh rate; JS time is the game loop alone.
@@ -21,6 +22,7 @@ export const perfOpts = {
   shadows: num('shadows') !== 0,
   ink: num('ink') !== 0,
   fxaa: num('fxaa') !== 0,
+  cull: num('cull') !== 0,
 };
 
 export class PerfHud {

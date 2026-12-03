@@ -158,6 +158,21 @@ export class NewsCam {
     cam.updateProjectionMatrix();
   }
 
+  // for the loading warm-up (main.js): the inset's shader and its render target made ready before the
+  // run instead of when the inset first comes up; nothing is drawn
+  warmUp() {
+    if (!this.on) return Promise.resolve();
+    const r = this.renderer;
+    const prev = r.getRenderTarget();
+    r.initRenderTarget(this.rt);
+    r.setRenderTarget(null); // as in render(): the quad goes to the screen
+    try {
+      return r.compileAsync(this.quadScene, this.quadCam);
+    } finally {
+      r.setRenderTarget(prev);
+    }
+  }
+
   // after the main frame: refresh the feed now and then, draw the inset every frame
   render(hide = []) {
     if (!this.on || this.k <= 0.02) return;

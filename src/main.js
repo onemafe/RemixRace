@@ -409,8 +409,8 @@ async function warmUp() {
       for (const u of Object.values(m.uniforms ?? {})) if (u?.value?.isTexture) textures.add(u.value);
     }
   });
-  // progress: the textures, then each setup compiled, then each drawn once
-  const steps = 1 + 2 * setups.length;
+  // progress: the textures, then each setup compiled, then each drawn once, then the post chain
+  const steps = 2 + 2 * setups.length;
   let done = 0;
   const tick = () => loading.step('warm', ++done / steps);
   for (const t of textures) renderer.initTexture(t);
@@ -428,6 +428,23 @@ async function warmUp() {
     });
     tick();
   }
+  // 3) the full-screen shaders: the post chain (bloom, grade, FXAA) was first built on the run's first
+  //    frame (a hitch right after the start), the news inset's quad when the inset first came up (a
+  //    hitch mid-song). One pass through the composer with every draw turned into compileAsync: each
+  //    pass sets its own target and defines as in game, so the programs are the very ones the game
+  //    will use, built in parallel, and nothing is drawn (the scene itself was done above).
+  const ready = [news.warmUp()];
+  const draw = renderer.render;
+  renderer.render = (s, c) => {
+    if (s !== scene) ready.push(renderer.compileAsync(s, c));
+  };
+  try {
+    composer.render();
+  } finally {
+    renderer.render = draw;
+  }
+  await Promise.all(ready);
+  tick();
 }
 
 // The warm-up only needs the models, so it runs while the music (most of the download) is still coming

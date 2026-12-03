@@ -35,6 +35,7 @@ import { look, applyLook } from './render/look.js';
 import { wetUniforms, TAIL_N } from './world/RoadMaterial.js';
 import { loading, screens, SHORT, TRACK } from './boot.js';
 import { perfOpts, PerfHud } from './debug/Perf.js';
+import { prof } from './debug/Prof.js';
 import { bendCulling } from './render/cull.js';
 
 const isMobile = matchMedia('(pointer: coarse)').matches;
@@ -58,7 +59,8 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 1800);
 
 const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
+const scenePass = new RenderPass(scene, camera);
+composer.addPass(scenePass);
 // bloom: soft glow round the light sources (halation); its mips are added by the grade pass (render/Bloom.js)
 const bloom = new MipBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.75, 0.3, 1.0);
 bloom.enabled = perfOpts.bloom;
@@ -78,6 +80,7 @@ const perfHud = perfOpts.show ? new PerfHud(renderer) : null;
 const fxaa = new FXAAPass();
 fxaa.enabled = perfOpts.fxaa;
 composer.addPass(fxaa);
+prof?.attachGpu(renderer, [['scene', scenePass], ['bloom', bloom], ['grade', grade], ['fxaa', fxaa]]); // ?prof=gpu (debug/Prof.js)
 
 // ---------- game objects ----------
 // the short edit or the full track (boot.js)
@@ -193,9 +196,11 @@ function frame(now) {
   const idle = !running || conductor.paused || conductor.ended;
   if (idle && !redraw && !themeFading && lookPanel.el.style.display !== 'block') {
     perfHud?.idle();
+    prof?.idle();
     return;
   }
   redraw = false;
+  prof?.start(now);
 
   // song time: the full-track clock, also in the edit (smoothed onto the frame clock: Conductor.frameTime)
   const editT = running ? conductor.frameTime(now, !perfOpts.clock) : 0;
@@ -215,6 +220,7 @@ function frame(now) {
   fxState.beamLevel += 1.5 * fxState.dropFlash;
   pink.update(playing ? dt : 0, t, B, D, player.x);
   rig.update(dt, fxState.beat, D, speed, fxState.pulse);
+  prof?.lap('player');
   carShadow.position.x = player.x;
   // contact shadow fades and spreads as we leave the road
   const lift = THREE.MathUtils.clamp(player.y / 4, 0, 1);
@@ -223,6 +229,7 @@ function frame(now) {
   carShadow.rotation.y = car.rotation.y;
   fxState.playerX = player.x;
   world.update(D, camera, fxState);
+  prof?.lap('world');
   // shadow light = the sky's light from above; off inside the tunnel
   const inTunnel = world.biomes.at(D).tunnel ? 1 : 0;
   const sunUp = world.atmo.sunUp ?? 0;
@@ -235,6 +242,7 @@ function frame(now) {
   const keyCol = _moonCol.copy(look.moonColor).lerp(skyKey, sunUp);
   const keyI = THREE.MathUtils.lerp(look.moon, 0.7 + world.hemi.intensity * 0.6 + sunUp * 1.4, sunUp) + world.keyLight.intensity;
   shadows.update(player.x, keyCol, keyI * (1 - inTunnel), world.atmo.sunDir, sunUp);
+  prof?.lap('look');
   // rain: drizzle all night, a downpour in the break; wet road with puddles; wipers on the car
   const wet = rainLevel(fxState.beat);
   rainClock += (playing ? dt : 0) * (1 - 0.94 * fxState.buildup);
@@ -250,6 +258,7 @@ function frame(now) {
   const pz = pink.car.position.z;
   pinkSpray.update(playing ? dt : 0, D - pz, pink.speedAt(B, speed), pink.x, pink.active ? wet : 0, sprayCol, pz, pink.car.rotation.y);
   exhaust.update(running && conductor.paused ? 0 : dt, D, speed, player.x, car.rotation.y);
+  prof?.lap('rain');
   fireworks.update(t, D);
   const flash = lightning.update(t);
   world.skyMat.uniforms.flash.value = flash;
@@ -261,6 +270,7 @@ function frame(now) {
   }
   bassRoll.update(t, D, player.x, playing ? dt : 0, fxState.beat, player.y);
   trails.update(D, player.x, car.rotation.y, bassRoll.streak);
+  prof?.lap('fx');
   if (playing) conductor.setBass(bassRoll.bassLevel(t));
   // tunnel reverb: ramps over the first / last 15 m of the tunnel (the tail then rings past the exit)
   if (playing) {
@@ -270,12 +280,14 @@ function frame(now) {
   }
   let hits = traffic.update(t, D, player.x, fxState, player.y);
   setTailReflections(traffic.tailLights);
+  prof?.lap('traffic');
   // ride ramps, decks and roofs; fly off kickers. A landing drops a ring on the road.
   player.updateVertical(playing ? dt : 0, D, traffic.ground, traffic.kick);
   if (player.landed > 4) bassRoll._spawnRing(D, player.x, t);
   player.landed = 0;
   heli.update(fxState, D, player.x, playing ? dt : 0, camera);
   news.update(dt, fxState.t, running ? heli.onAir : 0, player.x, heli.pos, heli.airTime);
+  prof?.lap('heli');
   if (debug?.fakeHit) {
     debug.fakeHit = false;
     hits++;
@@ -292,10 +304,15 @@ function frame(now) {
   // nothing is drawn before the start: the start screen covers the canvas, and a first frame drawn
   // behind it compiled every shader at once, blocking the page for seconds while it loaded (the
   // warm-up compiles them in parallel instead)
-  if (!running) return;
+  if (!running) return prof?.end();
+  prof?.lap('ui');
   composer.render();
+  prof?.lap('render');
   news.render([rain.lines]); // live TV inset while we're in the helicopter's spotlight (after the main frame)
+  prof?.sync(); // (prof=gpu: the inset's GPU time goes into its lap)
+  prof?.lap('news');
   perfHud?.frame(t0, performance.now() - t0, now, editT);
+  prof?.end();
 }
 requestAnimationFrame(frame);
 

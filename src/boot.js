@@ -13,11 +13,13 @@ const endEl = document.getElementById('endcard');
 
 export const startUi = new StartButton(document.getElementById('startBtn'));
 export const loading = new Loading(startUi);
-// what the game downloads: every model (they all load up front) and the music of the edit it plays
-// (main.js: the short edit unless ?v=full)
-const SHORT = new URLSearchParams(location.search).get('v') !== 'full';
-const audio = `audio/${SHORT ? 'short/' : ''}`;
-loading.expect([...Object.keys(sizes).filter((p) => p.startsWith('models/')), `${audio}track.mp3`]);
+// The game plays the short edit: it leaves whole bars out (src/data/cuts.json), built by
+// tools/make_short_audio.mjs. The full track (the source mp3) is kept for development only (?v=full);
+// there's no switch for it on the start screen. TRACK: the music file, a path under public/.
+export const SHORT = new URLSearchParams(location.search).get('v') !== 'full';
+export const TRACK = SHORT ? 'audio/short/track.m4a' : 'audio/track.mp3';
+// what the game downloads: every model (they all load up front) and the music
+loading.expect([...Object.keys(sizes).filter((p) => p.startsWith('models/')), TRACK]);
 loading.watchFetch();
 
 // ---------- screens: start, pause, end card (ui/Screens.js) ----------

@@ -33,7 +33,7 @@ import { theme, toggleTheme, updateTheme } from './theme.js';
 import { lookUniforms } from './render/toon.js';
 import { look, applyLook } from './render/look.js';
 import { wetUniforms, TAIL_N } from './world/RoadMaterial.js';
-import { loading, screens } from './boot.js';
+import { loading, screens, SHORT, TRACK } from './boot.js';
 import { perfOpts, PerfHud } from './debug/Perf.js';
 
 const isMobile = matchMedia('(pointer: coarse)').matches;
@@ -79,12 +79,9 @@ fxaa.enabled = perfOpts.fxaa;
 composer.addPass(fxaa);
 
 // ---------- game objects ----------
-// The game plays the short edit: it leaves whole bars out (src/data/cuts.json). The full track is kept
-// for development only (?v=full); there's no switch for it on the start screen.
-const SHORT = new URLSearchParams(location.search).get('v') !== 'full';
+// the short edit or the full track (boot.js)
 const map = new TrackMap(trackData, SHORT ? cutsData.short : []);
-const audioDir = `${import.meta.env.BASE_URL}audio/${SHORT ? 'short/' : ''}`;
-const conductor = new Conductor(`${audioDir}track.mp3`);
+const conductor = new Conductor(`${import.meta.env.BASE_URL}${TRACK}`);
 setRainEdit((b) => map.S(b));
 const world = new World(scene, renderer, map);
 const car = makePlayerCar(world.mats);
@@ -351,7 +348,7 @@ screens.onFit = () => {
 screens.onFit();
 
 // ---------- preload ----------
-// The start button waits for everything: both audio layers (downloaded + decoded), every GLB (all model
+// The start button waits for everything: the music (downloaded + decoded), every GLB (all model
 // loads go through THREE.DefaultLoadingManager and were started synchronously above), then a warm-up
 // that compiles every shader and uploads every texture, so nothing stalls the first time it shows up.
 // The bar (ui/Loading.js) counts the bytes as they arrive and each of these steps as it is done.

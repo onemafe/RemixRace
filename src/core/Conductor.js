@@ -60,40 +60,16 @@ export class Conductor {
     this._last = 0;
   }
 
-  // onProgress(0..1): bytes downloaded (decoding follows the download).
-  async load(onProgress = () => {}) {
+  // Downloads the whole file, then decodes it (decodeAudioData only takes a complete file). The loading
+  // bar counts the bytes itself, off the wrapped fetch (ui/Loading.js).
+  async load() {
     // iOS: Web Audio defaults to the "ambient" audio session, which the silent switch mutes
     setPlaybackSession();
     const AC = window.AudioContext || window.webkitAudioContext;
     this.ctx = new AC({ latencyHint: 'interactive' });
-    const get = async (url) => {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-      const size = +res.headers.get('content-length') || 0;
-      let got = 0;
-      let buf;
-      if (res.body && size) {
-        const reader = res.body.getReader();
-        const chunks = [];
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          chunks.push(value);
-          got += value.length;
-          onProgress(Math.min(1, got / size));
-        }
-        const all = new Uint8Array(got);
-        let o = 0;
-        for (const c of chunks) {
-          all.set(c, o);
-          o += c.length;
-        }
-        buf = all.buffer;
-      } else buf = await res.arrayBuffer();
-      return this.ctx.decodeAudioData(buf);
-    };
-    this.buffer = await get(this.url);
-    onProgress(1);
+    const res = await fetch(this.url);
+    if (!res.ok) throw new Error(`${this.url}: HTTP ${res.status}`);
+    this.buffer = await this.ctx.decodeAudioData(await res.arrayBuffer());
 
     this.filter = this.ctx.createBiquadFilter();
     this.filter.type = 'lowpass';

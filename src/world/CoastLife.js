@@ -538,17 +538,19 @@ function makeSignalPictures() {
       ['СТЕКЛЕ', 400, 44],
     ]);
   });
-  const title = canvas((g) => {
+  // just the artists: the song's two, a rule, the remix's two. High in the disc: thrown obliquely onto
+  // the clouds, the picture lands lower than it is drawn
+  const titleText = (g) => {
     ring(g);
-    // just the artists: the song's two, a rule, the remix's two
     text(g, [
-      ['PAYTA & FMSAO', 196, 46],
-      ['OPHANIM', 306, 46],
-      ['& DIONE', 360, 46],
+      ['PAYTA & FMSAO', 128, 46],
+      ['OPHANIM', 236, 46],
+      ['& DIONE', 290, 46],
     ]);
     g.fillStyle = '#fff';
-    g.fillRect(N / 2 - 90, 248, 180, 6);
-  });
+    g.fillRect(N / 2 - 90, 178, 180, 6);
+  };
+  const title = canvas(titleText);
   // the real cover, if it's there (a plain Image, outside the loading manager: a missing file must not
   // hold the start button), clipped to the disc
   const tryLoad = (exts) => {
@@ -577,6 +579,15 @@ function makeSignalPictures() {
       g.putImageData(px, 0, 0);
       ring(g);
       cover.tex.needsUpdate = true;
+      // the title card keeps the cover behind its text, dimmed so the names read over it
+      const tg = title.g;
+      tg.fillStyle = '#000';
+      tg.fillRect(0, 0, N, N);
+      tg.globalAlpha = 0.3;
+      tg.drawImage(g.canvas, 0, 0);
+      tg.globalAlpha = 1;
+      titleText(tg);
+      title.tex.needsUpdate = true;
     };
     im.onerror = () => tryLoad(exts.slice(1));
     im.src = `${import.meta.env.BASE_URL}cover.${exts[0]}`;

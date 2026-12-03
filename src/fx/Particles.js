@@ -115,7 +115,7 @@ export class Spray {
       this._acc -= 1;
       const side = Math.random() < 0.5 ? -1 : 1;
       const wx = side * 0.84; // the tyre's centre line
-      const wz = REAR_AXLE + 0.25 + Math.random() * 0.2; // just behind the contact patch (car frame, +z = back)
+      const wz = REAR_AXLE + 0.3 + Math.random() * 0.2; // just behind the contact patch (car frame, +z = back)
       this.p.push({
         x: carX + wx * cy + wz * sy,
         y: 0,

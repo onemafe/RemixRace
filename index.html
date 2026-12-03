@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>RemixRace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&display=swap" />
+  <script type="module" crossorigin src="./assets/index-DBwPNUFk.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-MT6PXDGx.css">
+</head>
+<body>
+  <div id="app"></div>
+
+  <!-- the menus' look (src/ui/Screens.js): grain and torn edges after the cover -->
+  <svg class="defs" width="0" height="0" aria-hidden="true">
+    <defs>
+      <!-- roughened edges with a few speckle holes -->
+      <filter id="rag" x="-5%" y="-15%" width="110%" height="130%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="3" result="n" />
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="6" xChannelSelector="R" yChannelSelector="G" result="d" />
+        <feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="1" seed="8" result="g" />
+        <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -3.2 0 0 0 2.75" result="sp" />
+        <feComposite in="d" in2="sp" operator="in" />
+      </filter>
+      <filter id="ragS" x="-5%" y="-15%" width="110%" height="130%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="5" result="n" />
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G" result="d" />
+        <feTurbulence type="fractalNoise" baseFrequency="1.5" numOctaves="1" seed="11" result="g" />
+        <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -3 0 0 0 2.7" result="sp" />
+        <feComposite in="d" in2="sp" operator="in" />
+      </filter>
+      <!-- a blurred shape through a noisy threshold: the cover's pink masses -->
+      <filter id="dither" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+        <feGaussianBlur in="SourceAlpha" stdDeviation="26" result="b" />
+        <feTurbulence type="fractalNoise" baseFrequency="0.75" numOctaves="1" seed="2" result="n" />
+        <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0" result="na" />
+        <feComposite in="b" in2="na" operator="arithmetic" k2="1" k3="0.75" k4="-0.38" result="m" />
+        <feComponentTransfer in="m" result="t"><feFuncA type="discrete" tableValues="0 1" /></feComponentTransfer>
+        <feFlood flood-color="#ff99c7" />
+        <feComposite in2="t" operator="in" />
+      </filter>
+      <!-- loading: white grain develops where the fill's alpha ramp has reached -->
+      <filter id="grainDev" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.6" numOctaves="2" seed="4" result="n" />
+        <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0" result="na" />
+        <feComposite in="SourceAlpha" in2="na" operator="arithmetic" k2="1" k3="0.7" k4="-0.62" result="m" />
+        <feComponentTransfer in="m" result="t"><feFuncA type="discrete" tableValues="0 1" /></feComponentTransfer>
+        <feFlood flood-color="#fff" />
+        <feComposite in2="t" operator="in" />
+      </filter>
+    </defs>
+  </svg>
+
+  <div id="cinema">
+    <div class="vignette"></div>
+    <div class="flash"></div>
+    <div class="steer-hint l"><b>‹</b><i>держи</i></div>
+    <div class="steer-hint r"><b>›</b><i>держи</i></div>
+    <div class="lb top"></div>
+    <div class="lb bot"></div>
+    <div class="title">
+      <div class="t-artist">Payta &amp; FMSAO</div>
+      <div class="t-name">На лобовом стекле</div>
+      <div class="t-remix">Ophanim &amp; Dione Outsider House Remix</div>
+    </div>
+    <div class="fade"></div>
+  </div>
+
+  <!-- steering hint on computers (fx/Cinema.js shows it as control is handed over) -->
+  <div id="keyHint" class="patch" aria-hidden="true">
+    <span class="k patch alt">A</span><span class="k patch">D</span><i>или</i><span class="k patch alt">←</span><span class="k patch">→</span>повороты<span class="gap"></span><span class="k patch alt">пробел</span>пауза
+  </div>
+  <button id="pauseBtn" class="patch hidden" aria-label="Пауза"><span></span></button>
+
+  <div id="endcard" class="screen card">
+    <svg class="mass" aria-hidden="true"></svg>
+    <div class="col">
+      <div class="tape"></div>
+      <div class="sub">Payta &amp; FMSAO<br />Ophanim &amp; Dione Outsider House Remix</div>
+      <div class="btns">
+        <a class="b patch track-link" target="_blank" rel="noopener">Слушать трек ↗</a>
+        <button class="b dark patch alt" id="againBtn">Ещё раз</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pause" class="screen card gone">
+    <svg class="mass" aria-hidden="true"></svg>
+    <div class="col">
+      <div class="tape stopped"></div>
+      <div class="head rag">пауза</div>
+      <div class="sub">Payta &amp; FMSAO<br />Ophanim &amp; Dione Outsider House Remix</div>
+      <div class="btns">
+        <button class="b patch" id="resumeBtn">Продолжить</button>
+        <a class="b dark patch alt track-link" target="_blank" rel="noopener">Слушать трек ↗</a>
+        <button class="b dark patch" id="restartBtn">Заново</button>
+      </div>
+      <div class="kb">Пробел или Esc: продолжить</div>
+    </div>
+  </div>
+
+  <div id="start" class="screen">
+    <svg class="mass" aria-hidden="true"></svg>
+    <div class="tblock">
+      <div class="artist">Payta &amp; FMSAO</div>
+      <div class="title rag">На лобовом<br />стекле</div>
+      <div class="remix">Ophanim &amp; Dione Outsider House Remix</div>
+    </div>
+    <button id="startBtn" class="go" disabled aria-label="Загрузка"><span class="word">поехали</span><span class="lab"></span></button>
+  </div>
+
+  <div id="hud" class="hud hidden"></div>
+
+</body>
+</html>

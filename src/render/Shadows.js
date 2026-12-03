@@ -16,6 +16,17 @@ const BIAS = -0.0006;
 const NORMAL_BIAS = 0.05;
 const cot = (y) => Math.sqrt(Math.max(0, 1 - y * y)) / Math.max(y, 0.05);
 
+// Depth materials of their own for instanced casters. three.js draws every caster into the shadow map
+// with ONE depth material; its program differs for instanced meshes (and for those with instance
+// colours), so each time the casters switched between an InstancedMesh and a plain mesh it rebuilt the
+// material's program parameters, cache key and uniform list: ~11 times a frame at the start, several MB
+// of garbage a second, and the collections it brought on stalled the iPhone's main thread for 40-110 ms
+// a few times a second. Each kind now keeps its own material, so none of them ever switches. They are
+// what three.js uses itself (a default MeshDepthMaterial); it copies side, maps and the like onto a
+// custom one per object the same way.
+const DEPTH_INSTANCED = new THREE.MeshDepthMaterial();
+const DEPTH_INSTANCED_COLOR = new THREE.MeshDepthMaterial();
+
 export class Shadows {
   constructor(renderer, scene, quality = 'high') {
     renderer.shadowMap.enabled = true;
@@ -92,9 +103,11 @@ export class Shadows {
       if (o.castShadow && (o.isMesh || o.isPoints || o.isLine)) {
         putM(o.matrixWorld);
         put(o.geometry.id);
-        put([].concat(o.material)[0]?.id ?? -1);
+        put((Array.isArray(o.material) ? o.material[0] : o.material)?.id ?? -1);
         put(o.geometry.drawRange.count);
         if (o.isInstancedMesh) {
+          // (by the current instanceColor: setColorAt creates it on first use)
+          o.customDepthMaterial = o.instanceColor ? DEPTH_INSTANCED_COLOR : DEPTH_INSTANCED;
           // the instances themselves (writers flag their buffers every frame, moved or not)
           put(o.count);
           const a = o.instanceMatrix.array;

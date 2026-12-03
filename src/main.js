@@ -37,6 +37,7 @@ import { loading, screens, SHORT, TRACK } from './boot.js';
 import { perfOpts, PerfHud } from './debug/Perf.js';
 import { prof } from './debug/Prof.js';
 import { bendCulling } from './render/cull.js';
+import { steadyPrograms } from './render/steadyPrograms.js';
 
 const isMobile = matchMedia('(pointer: coarse)').matches;
 const _moonCol = new THREE.Color();
@@ -391,6 +392,8 @@ const modelsLoaded = new Promise((resolve) => {
 async function warmUp() {
   // everything is built by now: cull the bent world by what the bend shader shows (render/cull.js)
   if (perfOpts.cull) bendCulling(scene, shadows.light);
+  // no material program rebuilt every frame (their garbage stalled the iPhone): render/steadyPrograms.js
+  steadyPrograms(scene);
   const groups = new Map(); // top-level group -> its point lights
   scene.traverse((o) => {
     if (!o.isPointLight || o.parent === scene) return;

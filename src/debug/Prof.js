@@ -5,9 +5,11 @@
 //               yellow two, red three or more) and, per second, the share of each; the game loop's
 //               JS split into its parts (mean / worst ms); the last long frames (> 40 ms between
 //               frames) with what the frame before them spent its time on
-//   prof=gpu    also the GPU: the frame waits for the GPU (gl.finish) before and after every pass of
-//               the chain (scene, shadow map, bloom, grade, fxaa) and after the news inset, so each
-//               one's time is its own. The waits spoil the frame pacing: for the numbers only.
+//   prof=gpu    also the GPU: the frame waits for the GPU before and after every pass of the chain
+//               (scene, shadow map, bloom, grade, fxaa) and after the news inset, so each one's time
+//               is its own. The waits spoil the frame pacing: for the numbers only. The wait reads one
+//               pixel of the canvas back (readPixels): gl.finish() alone returned at once in Safari
+//               (the whole scene came out at 2 ms on an iPhone), a read-back has to wait for the queue.
 //
 // A long frame whose previous frame was short in JS was held up by the GPU, or by the browser (garbage
 // collection, compositing) outside our code.
@@ -102,14 +104,24 @@ class Prof {
   attachGpu(renderer, passes) {
     if (!this.gpuMode) return;
     const gl = renderer.getContext();
+    const px = new Uint8Array(4);
+    // wait for the GPU: read a pixel of the canvas (the read framebuffer is put back as it was, so
+    // three.js' cached bindings stay true)
+    const wait = () => {
+      const prev = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prev);
+    };
+    this._wait = wait;
     let shadowIn = 0; // shadow map time spent inside the current pass (taken out of it)
     const sm = renderer.shadowMap;
     const smRender = sm.render.bind(sm);
     sm.render = (...a) => {
-      gl.finish();
+      wait();
       const s = now();
       smRender(...a);
-      gl.finish();
+      wait();
       const d = now() - s;
       shadowIn += d;
       this.cur['gpu shadows'] = (this.cur['gpu shadows'] ?? 0) + d;
@@ -117,20 +129,19 @@ class Prof {
     for (const [name, pass] of passes) {
       const r = pass.render.bind(pass);
       pass.render = (...a) => {
-        gl.finish();
+        wait();
         shadowIn = 0;
         const s = now();
         r(...a);
-        gl.finish();
+        wait();
         this.cur[`gpu ${name}`] = (this.cur[`gpu ${name}`] ?? 0) + now() - s - shadowIn;
       };
     }
-    this.gl = gl;
   }
 
   // prof=gpu: wait for the GPU here (before the lap that should include it)
   sync() {
-    this.gl?.finish();
+    this._wait?.();
   }
 
   _strip() {

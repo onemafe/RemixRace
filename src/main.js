@@ -80,6 +80,7 @@ const perfHud = perfOpts.show ? new PerfHud(renderer) : null;
 const fxaa = new FXAAPass();
 fxaa.enabled = perfOpts.fxaa;
 composer.addPass(fxaa);
+prof?.attach(renderer); // ?prof: counts programs / textures / buffers sent to the driver (debug/Prof.js)
 prof?.attachGpu(renderer, [['scene', scenePass], ['bloom', bloom], ['grade', grade], ['fxaa', fxaa]]); // ?prof=gpu (debug/Prof.js)
 
 // ---------- game objects ----------

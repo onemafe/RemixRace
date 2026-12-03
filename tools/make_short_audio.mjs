@@ -14,9 +14,11 @@ const barT = (bar) => meta.offset + bar * 4 * spb;
 const FADE = spb; // one beat, half on each side of the bar line
 const FADE_IN = 16 * spb; // 4 bars: our own fade-in when the edit cuts the quiet start of the intro
 
+// The game downloads mix_nobass + bass (most of the loading time on a phone): 128k for the mix, and
+// 64k for the bass, which has nothing above ~1 kHz (2026-12-03: 7.8 -> 4.7 MB, no audible change)
 const FILES = [
-  { name: 'mix_nobass', bitrate: '192k', channels: 2 },
-  { name: 'bass', bitrate: '128k', channels: 1 },
+  { name: 'mix_nobass', bitrate: '128k', channels: 2 },
+  { name: 'bass', bitrate: '64k', channels: 1 },
   { name: 'track', bitrate: '128k', channels: 2 },
 ];
 

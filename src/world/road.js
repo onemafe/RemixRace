@@ -41,6 +41,13 @@ export class PropRow {
     const i0 = Math.floor((D - this.behind) / this.spacing);
     const i1 = Math.ceil((D + this.ahead) / this.spacing);
     let n = 0;
+    // Only what really changed is flagged: standing still (parked, paused) the matrices are the same
+    // every frame, and a flagged buffer is uploaded again and makes the shadow map redraw
+    // (render/Shadows.js). The glow colours follow the music, so they change on their own.
+    let moved = false; // (a change in the count is caught after the loop)
+    let recoloured = false;
+    const prev = this.meshes[0].instanceMatrix.array;
+    const prevCol = this.brightMeshes[0]?.instanceColor?.array;
     for (let i = i0; i <= i1 && n < this.max; i++) {
       for (let v = 0; v < this.variants && n < this.max; v++) {
         dummy.position.set(0, 0, 0);
@@ -51,16 +58,25 @@ export class PropRow {
         const s = i * this.spacing + dummy.userData.dz;
         dummy.position.z = D - s;
         dummy.updateMatrix();
-        for (const m of this.meshes) m.setMatrixAt(n, dummy.matrix);
+        if (!moved) {
+          const e = dummy.matrix.elements;
+          for (let k = 0; k < 16; k++) if (prev[n * 16 + k] !== Math.fround(e[k])) moved = true;
+        }
+        if (moved) for (const m of this.meshes) m.setMatrixAt(n, dummy.matrix);
         if (this.bright) {
           const k = this.bright(s, i, v, ctx);
           if (this.colorOf) _c.copy(this.colorOf(i, v)).multiplyScalar(k);
           else _c.setScalar(k);
-          for (const m of this.brightMeshes) m.setColorAt(n, _c);
+          if (!prevCol || prevCol[n * 3] !== Math.fround(_c.r) || prevCol[n * 3 + 1] !== Math.fround(_c.g) || prevCol[n * 3 + 2] !== Math.fround(_c.b)) {
+            recoloured = true;
+            for (const m of this.brightMeshes) m.setColorAt(n, _c);
+          }
         }
         n++;
       }
     }
+    if (n !== this._n) moved = true;
+    this._n = n;
     // An empty row (a location that isn't on screen) draws nothing: hidden, so it costs no draw call in
     // the main pass or the shadow map, and only the used instances are uploaded.
     for (const m of this.meshes) {
@@ -68,10 +84,12 @@ export class PropRow {
       m.visible = n > 0;
       if (!n) continue;
       const im = m.instanceMatrix;
-      im.clearUpdateRanges();
-      im.addUpdateRange(0, n * 16);
-      im.needsUpdate = true;
-      if (m.instanceColor) {
+      if (moved) {
+        im.clearUpdateRanges();
+        im.addUpdateRange(0, n * 16);
+        im.needsUpdate = true;
+      }
+      if (m.instanceColor && recoloured) {
         m.instanceColor.clearUpdateRanges();
         m.instanceColor.addUpdateRange(0, n * 3);
         m.instanceColor.needsUpdate = true;

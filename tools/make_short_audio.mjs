@@ -1,4 +1,4 @@
-// Builds the short edit of the track: cuts whole bars out of every audio layer and joins the two sides
+// Builds the short edit of the track: cuts whole bars out of the track and joins the two sides
 // with a crossfade centred on the bar line, so the beat grid of the kept parts stays exactly in place.
 //   node tools/make_short_audio.mjs
 // Cuts (in bars of the full track) come from src/data/cuts.json -> "short". Output: public/audio/short/.
@@ -14,13 +14,10 @@ const barT = (bar) => meta.offset + bar * 4 * spb;
 const FADE = spb; // one beat, half on each side of the bar line
 const FADE_IN = 16 * spb; // 4 bars: our own fade-in when the edit cuts the quiet start of the intro
 
-// The game downloads mix_nobass + bass (most of the loading time on a phone): 128k for the mix, and
-// 64k for the bass, which has nothing above ~1 kHz (2026-12-03: 7.8 -> 4.7 MB, no audible change)
-const FILES = [
-  { name: 'mix_nobass', bitrate: '128k', channels: 2 },
-  { name: 'bass', bitrate: '64k', channels: 1 },
-  { name: 'track', bitrate: '128k', channels: 2 },
-];
+// The game downloads one file, the whole track (most of the loading time on a phone). It used to be two
+// sample-aligned layers, the mix without the bass and the bass stem, so a caught record could lift the
+// bass alone; a low shelf on the one track does that now (src/core/Conductor.js), 2026-12-03: 4.9 -> 3.3 MB
+const FILES = [{ name: 'track', bitrate: '128k', channels: 2 }];
 
 // kept segments [from, to] in seconds, each padded by half a fade into the cut. A cut at bar 0 trims
 // the start instead: the file then begins one beat-0 offset before the first kept bar (so the game's

@@ -1,11 +1,14 @@
 // Audio playback + the master clock. Song time comes from the audio hardware clock, never from frame deltas.
-// The track is played as two sample-aligned layers so the bass can be "played" by the driver:
-//   mix_nobass (original minus the bass stem) + bass (Demucs bass stem); together = the original.
-// Chain: [mix] + [bass -> bassGain] -> lowpass (muffle penalty) -> dry ----------------> master -> limiter -> out
-//                                                     \-> tunnel reverb -> reverbGain -/
-// Both files were encoded at 0.8 gain for headroom; master restores it.
+// The track is one file. A caught record makes the low end hit a little harder: a low shelf on the whole
+// mix, briefly lifted (bass and kick together; the bass line has nothing to do there but be a bit louder).
+// Chain: [track] -> low shelf (record boost) -> lowpass (muffle penalty) -> dry -----------> master -> limiter -> out
+//                                                          \-> tunnel reverb -> reverbGain -/
+// The file is the original master at full level (peaks reach 0 dBFS): the graph runs in float, so nothing
+// clips on the way, and the limiter catches the peaks and the record boosts.
 
-const HEADROOM = 1 / 0.8;
+const LEVEL = 1;
+// the record boost's shelf: everything below ~this frequency (Hz) is lifted
+const SHELF_HZ = 140;
 // pause / resume ease the master volume out and in over this long (s): suspending the context mid-wave
 // cuts the sound dead, and that cut is heard as a click
 const PAUSE_FADE = 0.06;
@@ -44,10 +47,10 @@ function silentWavUrl(rate) {
 }
 
 export class Conductor {
-  constructor(urls) {
-    this.urls = urls; // { mix, bass }
+  constructor(url) {
+    this.url = url; // the track (mp3)
     this.ctx = null;
-    this.buffers = null;
+    this.buffer = null;
     this.sources = [];
     this.startCtxTime = 0; // context time at which startOffset began playing
     this.startOffset = 0;
@@ -57,34 +60,29 @@ export class Conductor {
     this._last = 0;
   }
 
-  // onProgress(0..1): bytes downloaded over both files (decoding follows the download).
+  // onProgress(0..1): bytes downloaded (decoding follows the download).
   async load(onProgress = () => {}) {
     // iOS: Web Audio defaults to the "ambient" audio session, which the silent switch mutes
     setPlaybackSession();
     const AC = window.AudioContext || window.webkitAudioContext;
     this.ctx = new AC({ latencyHint: 'interactive' });
-    const got = [0, 0];
-    const size = [0, 0];
-    const report = () => {
-      const total = size[0] && size[1] ? size[0] + size[1] : 0;
-      if (total) onProgress(Math.min(1, (got[0] + got[1]) / total));
-    };
-    const get = async (url, i) => {
+    const get = async (url) => {
       const res = await fetch(url);
       if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-      size[i] = +res.headers.get('content-length') || 0;
+      const size = +res.headers.get('content-length') || 0;
+      let got = 0;
       let buf;
-      if (res.body && size[i]) {
+      if (res.body && size) {
         const reader = res.body.getReader();
         const chunks = [];
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
           chunks.push(value);
-          got[i] += value.length;
-          report();
+          got += value.length;
+          onProgress(Math.min(1, got / size));
         }
-        const all = new Uint8Array(got[i]);
+        const all = new Uint8Array(got);
         let o = 0;
         for (const c of chunks) {
           all.set(c, o);
@@ -94,17 +92,19 @@ export class Conductor {
       } else buf = await res.arrayBuffer();
       return this.ctx.decodeAudioData(buf);
     };
-    const [mix, bass] = await Promise.all([get(this.urls.mix, 0), get(this.urls.bass, 1)]);
+    this.buffer = await get(this.url);
     onProgress(1);
-    this.buffers = { mix, bass };
 
     this.filter = this.ctx.createBiquadFilter();
     this.filter.type = 'lowpass';
     this.filter.frequency.value = 22000;
     this.filter.Q.value = 0.7;
-    this.bassGain = this.ctx.createGain();
+    this.shelf = this.ctx.createBiquadFilter();
+    this.shelf.type = 'lowshelf';
+    this.shelf.frequency.value = SHELF_HZ;
+    this.shelf.gain.value = 0;
     this.master = this.ctx.createGain();
-    this.master.gain.value = HEADROOM;
+    this.master.gain.value = LEVEL;
     // soft limiter: catches the short bass boosts on caught records so the mix never clips
     this.limiter = this.ctx.createDynamicsCompressor();
     this.limiter.threshold.value = -1;
@@ -112,7 +112,7 @@ export class Conductor {
     this.limiter.ratio.value = 20;
     this.limiter.attack.value = 0.002;
     this.limiter.release.value = 0.12;
-    this.bassGain.connect(this.filter);
+    this.shelf.connect(this.filter);
     this.dry = this.ctx.createGain();
     this.filter.connect(this.dry).connect(this.master).connect(this.limiter).connect(this.ctx.destination);
     // tunnel reverb: a send that is silent until we drive into the tunnel
@@ -128,7 +128,7 @@ export class Conductor {
   }
 
   get duration() {
-    return this.buffers ? this.buffers.mix.duration : 0;
+    return this.buffer ? this.buffer.duration : 0;
   }
 
   // Call synchronously inside the user's tap: mobile browsers only start audio from a gesture.
@@ -162,26 +162,21 @@ export class Conductor {
     this._paused = false;
     this._pauseToken = (this._pauseToken ?? 0) + 1; // (cancels a pause still fading out)
     if (this.ctx.state !== 'running') await this.ctx.resume();
-    this._rampMaster(HEADROOM); // (down after a pause)
+    this._rampMaster(LEVEL); // (down after a pause)
     this._stopSources();
     at = Math.max(0, Math.min(at, this.duration - 0.05));
-    const when = this.ctx.currentTime + 0.03; // both layers start on the exact same sample
-    const mk = (buffer, dest) => {
-      const s = this.ctx.createBufferSource();
-      s.buffer = buffer;
-      s.connect(dest);
-      s.start(when, at);
-      return s;
-    };
-    const mix = mk(this.buffers.mix, this.filter);
-    const bass = mk(this.buffers.bass, this.bassGain);
-    mix.onended = () => {
-      if (this.sources[0] === mix) {
+    const when = this.ctx.currentTime + 0.03;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.buffer;
+    src.connect(this.shelf);
+    src.start(when, at);
+    src.onended = () => {
+      if (this.sources[0] === src) {
         this.playing = false;
         this.ended = true;
       }
     };
-    this.sources = [mix, bass];
+    this.sources = [src];
     this.startCtxTime = when;
     this.startOffset = at;
     this._last = at;
@@ -283,12 +278,13 @@ export class Conductor {
     this.dry.gain.setTargetAtTime(1 - 0.22 * amount, now, tc);
   }
 
-  // bass layer level (1 = as in the original track; >1 = short boost on a caught record)
+  // low end level (1 = as in the original track; >1 = short boost on a caught record), as a gain factor:
+  // the shelf lifts everything under SHELF_HZ by that much
   setBass(level) {
-    if (!Number.isFinite(level)) return console.warn('setBass non-finite', level);
+    if (!Number.isFinite(level) || level <= 0) return console.warn('setBass bad level', level);
     if (Math.abs(level - (this._bass ?? -1)) < 0.003) return; // see setMuffle
     this._bass = level;
-    this.bassGain.gain.setTargetAtTime(level, this.ctx.currentTime, 0.05);
+    this.shelf.gain.setTargetAtTime(20 * Math.log10(level), this.ctx.currentTime, 0.05);
   }
 
   // keepClock: the sources stop but the song stays where it is (pause): sources keeps its length, so

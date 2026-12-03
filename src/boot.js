@@ -16,7 +16,7 @@ export const loading = new Loading(startUi);
 // (main.js: the short edit unless ?v=full)
 const SHORT = new URLSearchParams(location.search).get('v') !== 'full';
 const audio = `audio/${SHORT ? 'short/' : ''}`;
-loading.expect([...Object.keys(sizes).filter((p) => p.startsWith('models/')), `${audio}mix_nobass.mp3`, `${audio}bass.mp3`]);
+loading.expect([...Object.keys(sizes).filter((p) => p.startsWith('models/')), `${audio}track.mp3`]);
 loading.watchFetch();
 
 // ---------- screens: start, pause, end card (ui/Screens.js) ----------

@@ -94,10 +94,7 @@ composer.addPass(fxaa);
 const SHORT = new URLSearchParams(location.search).get('v') !== 'full';
 const map = new TrackMap(trackData, SHORT ? cutsData.short : []);
 const audioDir = `${import.meta.env.BASE_URL}audio/${SHORT ? 'short/' : ''}`;
-const conductor = new Conductor({
-  mix: `${audioDir}mix_nobass.mp3`,
-  bass: `${audioDir}bass.mp3`,
-});
+const conductor = new Conductor(`${audioDir}track.mp3`);
 setRainEdit((b) => map.S(b));
 const world = new World(scene, renderer, map);
 const car = makePlayerCar(world.mats);

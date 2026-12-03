@@ -16,6 +16,7 @@ import { bendMaterial } from '../render/bend.js';
 import { ch } from '../theme.js';
 import { glowMat, radialTexture, setGlow } from './Factories.js';
 import { makeYacht, danceLights } from './BridgeLife.js';
+import { mergeStatic } from '../render/mergeStatic.js';
 import { AHEAD, PropRow, ROAD_HALF, hash } from './road.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
@@ -176,6 +177,7 @@ export class ShoreLife {
       r.rotation.set(hash(k, 904) * 3, hash(k, 905) * 3, 0);
       abut.add(r);
     }
+    mergeStatic(abut); // walls + 26 boulders: one mesh per material (render/mergeStatic.js)
     add(abut, q.s0 + 0.8);
 
     // ---------------------------------------------------------------- the harbour
@@ -198,6 +200,7 @@ export class ShoreLife {
         g.add(b.group);
         this.boats.push({ ...b, k: j, phase: j * 1.7 });
       }
+      mergeStatic(g, this.boats.slice(-2).map((b) => b.group)); // deck + posts (the boats rock)
       add(g, along(f));
     });
 
@@ -256,6 +259,7 @@ export class ShoreLife {
       new THREE.MeshBasicMaterial({ map: radialTexture(), color: RED, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.7 }),
     );
     this.redHalo = halo(this.redHaloMat, 9, hx, 7.35, 0, arm);
+    mergeStatic(mole); // the mole, its 30 boulders, lantern posts and the light tower (halos stay apart)
     add(mole, along(MOLE.f));
     // where the harbour light stands (for the reflection on the water)
     this.redX = -SHORE + Math.cos(MOLE.turn) * hx;

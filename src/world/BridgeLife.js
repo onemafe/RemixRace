@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
 import { glowMat, loadParts, partOf, partsGroup } from './Factories.js';
 import { PropRow } from './road.js';
+import { BULBS, danceBulbs, makeBulbString } from './BulbString.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
@@ -53,28 +54,21 @@ export function makeYacht() {
   const under = new THREE.Mesh(new THREE.PlaneGeometry(14, 40).rotateX(-Math.PI / 2), glowMat('second', 0.5, { transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
   under.position.y = -0.6;
   yacht.add(under);
-  const lights = [];
-  const bulb = new THREE.SphereGeometry(0.22, 6, 4);
-  const cols = ['accent', 0xffcf5a, 'second', 'third'];
   const pts = [];
   for (let k = 0; k <= 12; k++) pts.push(new THREE.Vector3(0, 1.6 + (k / 12) * 10.8, -20 + (k / 12) * 21));
   for (let k = 1; k <= 10; k++) pts.push(new THREE.Vector3(0, 12.4 - (k / 10) * 10.8, 1 + (k / 10) * 13));
-  pts.forEach((p, k) => {
-    const m = glowMat(cols[k % cols.length], 2);
-    const o = new THREE.Mesh(bulb, m);
-    o.position.copy(p);
-    yacht.add(o);
-    lights.push({ m, k });
-  });
+  yacht.add(makeBulbString(pts, 0.22)); // one draw call for the whole string (world/BulbString.js)
   yacht.traverse((o) => {
     o.frustumCulled = false;
     if (o.isMesh) o.castShadow = false;
   });
-  return { group: yacht, lights };
+  return { group: yacht, lights: BULBS };
 }
 
-// yacht string lights: a chase stepping on every beat + a flash on the off-beat hats
+// yacht string lights: a chase stepping on every beat + a flash on the off-beat hats. The bulb strings
+// (world/BulbString.js) do it in their shader; a list of { m, k } is still danced material by material.
 export function danceLights(lights, beat, hat) {
+  if (lights.isBulbString) return danceBulbs(beat, hat);
   for (const { m, k } of lights) {
     const on = (k + Math.floor(beat)) % 3 === 0 ? 1 : 0.35;
     m.color.copy(m.userData.baseColor).multiplyScalar(1.2 * on + hat * 3);

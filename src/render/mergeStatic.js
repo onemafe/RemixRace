@@ -25,7 +25,7 @@ export function mergeStatic(root, skip = []) {
     for (let p = o.parent; p && p !== root; p = p.parent) if (!p.visible) return;
     const g = o.geometry;
     const attrs = Object.keys(g.attributes).sort().join(',');
-    const key = `${mat.uuid}|${attrs}|${g.index ? 1 : 0}|${o.renderOrder}|${o.castShadow}|${o.receiveShadow}|${o.userData.noShadow ? 1 : 0}`;
+    const key = `${mat.uuid}|${attrs}|${o.renderOrder}|${o.castShadow}|${o.receiveShadow}|${o.userData.noShadow ? 1 : 0}`;
     if (!groups.has(key)) groups.set(key, { material: mat, meshes: [] });
     groups.get(key).meshes.push(o);
   };
@@ -34,9 +34,11 @@ export function mergeStatic(root, skip = []) {
   let removed = 0;
   for (const { material, meshes } of groups.values()) {
     if (meshes.length < 2) continue;
+    // all indexed or none (mergeGeometries needs one kind): mixed sets go non-indexed
+    const mixed = new Set(meshes.map((o) => !!o.geometry.index)).size > 1;
     const geos = meshes.map((o) => {
       _m.multiplyMatrices(_inv, o.matrixWorld);
-      const g = o.geometry.clone().applyMatrix4(_m);
+      const g = (mixed && o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(_m);
       g.clearGroups();
       return g;
     });

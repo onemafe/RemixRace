@@ -22,6 +22,7 @@ import { bendMaterial } from '../render/bend.js';
 import { PALETTE } from './palette.js';
 import { ch, isChannel, onTheme } from '../theme.js';
 import { whiteAlphaTexture } from '../render/canvasTex.js';
+import { mergeStatic } from '../render/mergeStatic.js';
 
 // ---------- glow materials ----------
 // Unlit, HDR colour (values > 1 feed the bloom). Works with InstancedMesh.setColorAt, so every
@@ -263,6 +264,16 @@ export function loadModel(url, target) {
         if (m && !popups[m[1]]) popups[m[1]] = { obj: o, closed: o.rotation.x };
       });
       if (Object.keys(popups).length) target.userData.popups = popups;
+      // Small parts drop no shadow: theirs falls inside the body's anyway, and every caster is one
+      // more draw call each frame (the player car was 27 in the shadow pass). The body, the glass and
+      // the tyres keep it.
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        const name = [].concat(o.material)[0]?.name ?? '';
+        if (!/^(Body_|Glass|Tyre)/.test(name) || /Wiper_/.test(o.name)) o.castShadow = false;
+      });
+      // the rest of the body never moves on its own: one mesh per material
+      mergeStatic(root, [...Object.values(wheels), ...wipers.map((w) => w.obj), ...Object.values(popups).map((p) => p.obj)]);
     },
     undefined,
     (err) => console.warn('model load failed, keeping blocking:', url, err),

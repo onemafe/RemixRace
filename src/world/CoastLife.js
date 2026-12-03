@@ -24,6 +24,8 @@ import { Fireworks } from '../fx/Particles.js';
 import { ch } from '../theme.js';
 import { glowMat, loadParts, makeSearchlightMaterial, partOf, partsGroup, radialTexture, setGlow } from './Factories.js';
 import { makeYacht, danceLights } from './BridgeLife.js';
+import { BULBS, makeBulbString } from './BulbString.js';
+import { mergeStatic } from '../render/mergeStatic.js';
 import { AHEAD } from './road.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
@@ -219,6 +221,7 @@ export class CoastLife {
         this.halos.push(hl);
         g.add(lp, ln, hl);
       }
+      mergeStatic(g); // deck + posts in one mesh, the lanterns in another (the halos stay: they fade)
       add(g, along(coast, p.f));
     }
 
@@ -472,28 +475,19 @@ function makeFishingBoat(color) {
   const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 3.2, 6), std({ color: 0x3a2a24 }));
   mast.position.set(-0.9, 2.4, 0);
   g.add(hull, trim, cabin, roof, win, mast);
-  // string lights: bow -> mast top -> stern
-  const lights = [];
-  const bulb = new THREE.SphereGeometry(0.11, 6, 4);
-  const cols = ['accent', 0xffcf5a, 'second', 'third'];
+  // string lights: bow -> mast top -> stern (one mesh, danced in its shader: world/BulbString.js)
   const pts = [];
   const bowP = new THREE.Vector3(-3, 1.25, 0);
   const top = new THREE.Vector3(-0.9, 4.0, 0);
   const stern = new THREE.Vector3(3, 1.2, 0);
   for (let k = 0; k <= 7; k++) pts.push(bowP.clone().lerp(top, k / 7));
   for (let k = 1; k <= 8; k++) pts.push(top.clone().lerp(stern, k / 8));
-  pts.forEach((q, k) => {
-    const m = glowMat(cols[k % cols.length], 2);
-    const o = new THREE.Mesh(bulb, m);
-    o.position.copy(q);
-    g.add(o);
-    lights.push({ m, k });
-  });
+  g.add(makeBulbString(pts, 0.11));
   g.traverse((o) => {
     o.frustumCulled = false;
     if (o.isMesh) o.castShadow = false;
   });
-  return { group: g, lights };
+  return { group: g, lights: BULBS };
 }
 
 // the two pictures the lighthouse throws onto the clouds (light = white, no light = black):

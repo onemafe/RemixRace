@@ -450,8 +450,7 @@ async function warmUp() {
 // The warm-up only needs the models, so it runs while the music (most of the download) is still coming
 // in: on a phone network the shader compile is hidden behind the download instead of following it.
 const audioLoaded = conductor.load().then(() => {
-  loading.done(conductor.urls.mix);
-  loading.done(conductor.urls.bass);
+  loading.done(conductor.url);
   loading.step('audio', 1); // downloaded and decoded
 });
 const warmedUp = modelsLoaded.then(async () => {

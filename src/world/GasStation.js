@@ -102,8 +102,18 @@ export function makeGasStation(mats, PARK_X, map, roadMat = null) {
   const g = (k, fallback) => G[k] ?? fallback;
   const sched = { broken: g(0, 1.6), mid: g(1, 7.6), rest: g(2, 9.6), contour: g(3, 16.1), open: g(4, 17.6), truck: g(5, 23.6) };
 
-  // forecourt slab
-  box(concrete, 34, 0.04, 46, X + 8, 0.0, 2);
+  // forecourt: the road's own asphalt (as the exit apron below), a flat sheet from the road's outer edge
+  // out to the shop. It was a concrete slab of its own colour, and we drove off a rectangle onto the
+  // road; the asphalt is drawn in world coordinates, so grain, puddles and wet streaks run straight on
+  // (its lane markings only exist near the road's centre)
+  {
+    const x0 = ROAD_HALF + 0.55; // just inside the road strip's outer edge (World._ground: ROAD_HALF + 0.6)
+    const x1 = X + 25;
+    const court = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, 46).rotateX(-Math.PI / 2), roadMat ?? concrete);
+    court.position.set((x0 + x1) / 2, 0.003, 2);
+    court.receiveShadow = true;
+    st.add(court);
+  }
 
   // ------------------------------------------------------------------ canopy
   const cx = X + 3.2;

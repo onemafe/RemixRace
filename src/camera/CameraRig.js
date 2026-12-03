@@ -16,14 +16,16 @@ const HOLD = [0, 6]; // beats: slow arc + push-in on the parked car
 const INTRO = [6, KICK_IN]; // a long, slow swing round (58 beats)
 const HOLD_OVERLAP = 10; // beats the hold drift keeps easing out into the orbit
 const ORBIT_FROM = -2.35; // radians around the car (0 = straight behind)
-const CRANE_AFTER_STOP = [4, 60]; // beats after the car stops: final crane
-// beats after the stop: the end card fades in (fx/Cinema.js) as the crane settles. In landscape the
-// card takes the left of the frame, so the crane also trucks left, finishing as the card is in: the
-// two cars and the wheel settle in the free right part. END_SHIFT: where the cars land, as a fraction
-// of the half-width of the frame at their depth (0.42: the middle of the part right of the card).
-export const END_CARD = [40, 50];
+const CRANE_AFTER_STOP = [2, 30]; // beats after the car stops: final crane
+// beats after the stop: the end card fades in (fx/Cinema.js) soon after we park (its link to the
+// track is the point of the ending: nobody should have to wait for it), early in the crane. In
+// landscape the card takes the left of the frame, so the crane also trucks left (upright: tips its
+// aim up), finishing a little after the card is in: the two cars and the wheel settle in the part the
+// card leaves free. END_SHIFT: where the cars land, as a fraction of the half-width of the frame at
+// their depth (0.42: the middle of the part right of the card).
+export const END_CARD = [6, 12];
 const END_SHIFT = 0.42;
-const END_TRUCK = [END_CARD[0] - 20, END_CARD[1]];
+const END_TRUCK = [2, 16];
 // the build-up into drop 2 (last 2 bars of the break): a dolly zoom. Over DOLLY the camera backs
 // away along its own line of sight (it keeps looking at the very same point, the orientation never
 // changes) while the lens closes in step, to DOLLY_PULL times the distance to the car: the car keeps

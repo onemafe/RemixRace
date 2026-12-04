@@ -22,12 +22,10 @@ function setPlaybackSession() {
 }
 
 // The unlock element (Conductor.unlock) used to loop 0.1 s of silence: ten restarts a second, each one
-// work for Safari's main thread. Suspected of the iPhone's 30-110 ms main-thread stalls, a few a second,
-// that stay with nothing drawn and no page layers. It is now 30 s long, and where the audioSession API
-// sets the category (iOS 17+) there is no element at all. ?unlock=old brings the old one back (to
-// compare on a phone).
-const UNLOCK = new URLSearchParams(location.search).get('unlock');
-const SILENCE_S = UNLOCK === 'old' ? 0.1 : 30;
+// work for Safari's main thread, and the iPhone's main thread stalled for 30-110 ms a few times a second
+// (the steady hitching from the start, with or without anything drawn). It is now 30 s long, and where
+// the audioSession API sets the category (iOS 17+) there is no element at all.
+const SILENCE_S = 30;
 
 // SILENCE_S of 8-bit mono silence as a WAV blob URL (for the iOS unlock element), at the context's sample
 // rate so playing it never makes iOS switch the hardware rate under Web Audio
@@ -120,7 +118,7 @@ export class Conductor {
     setPlaybackSession();
     // older iOS (no audioSession API): a playing media element switches the page to the "playback"
     // category, so the silent switch no longer mutes us; it plays silence on a loop
-    if (!this._unlockEl && (UNLOCK === 'old' || !navigator.audioSession)) {
+    if (!this._unlockEl && !navigator.audioSession) {
       const a = (this._unlockEl = document.createElement('audio'));
       a.src = silentWavUrl(this.ctx?.sampleRate ?? 48000);
       a.loop = true;

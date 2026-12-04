@@ -47,9 +47,10 @@ const _skyKey = new THREE.Color();
 const app = document.getElementById('app');
 // no canvas MSAA: the frame reaches the canvas as one full-screen quad; antialiasing is the FXAA pass
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-// pixel ratio: fixed, 1.25 on phones (the GPU time follows the pixel count; 1.5 was too slow), 2 on
-// computers, never above the screen's own; ?dpr=<n> in the URL overrides it (debug/Perf.js)
-renderer.setPixelRatio(Math.min(devicePixelRatio, perfOpts.dpr ?? (isMobile ? 1.25 : 2)));
+// pixel ratio: fixed, 1.5 on phones (back from 1.25: the iPhone's hitching was a silent audio loop,
+// core/Conductor.js, not the pixel count), 2 on computers, never above the screen's own; ?dpr=<n> in the
+// URL overrides it (debug/Perf.js)
+renderer.setPixelRatio(Math.min(devicePixelRatio, perfOpts.dpr ?? (isMobile ? 1.5 : 2)));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;

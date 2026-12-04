@@ -12,11 +12,33 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 
 const FACTORS = [1.0, 0.8, 0.6, 0.4, 0.2]; // UnrealBloomPass's bloomFactors
 
+// A pixel that overflowed the half-float frame (Inf) or came out of a shader as NaN was blurred down the
+// mips into a block as big as the screen, and the grade pass turned that into black: the whole frame or
+// its top two thirds went black for a moment (on iPhones, more often towards dawn). Such pixels are left
+// out of the bright parts, and the rest is capped well below the half-float limit. (A bit test, not
+// isnan / isinf: fast-math GPU compilers may fold those away.)
+export const FINITE_GLSL = /* glsl */ `
+  bool nonFinite(float x) { return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u; }
+  vec3 finiteColor(vec3 c, float cap) {
+    return vec3(nonFinite(c.r) ? 0.0 : min(c.r, cap), nonFinite(c.g) ? 0.0 : min(c.g, cap), nonFinite(c.b) ? 0.0 : min(c.b, cap));
+  }
+`;
+
 export class MipBloomPass extends UnrealBloomPass {
   constructor(resolution, strength, radius, threshold) {
     super(resolution, strength, radius, threshold);
     this.needsSwap = false; // nothing is written to the frame
     this.weights = FACTORS.map(() => 0);
+    const hp = this.materialHighPassFilter;
+    const read = 'vec4 texel = texture2D( tDiffuse, vUv );';
+    if (hp?.fragmentShader.includes(read)) {
+      hp.fragmentShader = hp.fragmentShader
+        .replace('void main() {', `${FINITE_GLSL}\nvoid main() {`)
+        .replace(read, `${read}\ntexel.rgb = finiteColor(max(texel.rgb, vec3(0.0)), 4096.0);`);
+      hp.needsUpdate = true;
+    } else {
+      console.warn('MipBloomPass: high-pass shader changed (three.js update); no Inf/NaN guard');
+    }
     if (!this.renderTargetsVertical || this.renderTargetsVertical.length !== FACTORS.length || !this.materialHighPassFilter) {
       console.warn('MipBloomPass: UnrealBloomPass internals changed (three.js update); no bloom');
     }

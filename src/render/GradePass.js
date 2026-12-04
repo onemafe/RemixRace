@@ -25,6 +25,7 @@
 // render targets (WebGL2: free to sample). Without a composer the ink is simply off.
 import * as THREE from 'three';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FINITE_GLSL } from './Bloom.js';
 
 // renderer tone mapping -> the define its chunk function expects (three/addons OutputPass does the same)
 const TONE_DEFINES = {
@@ -92,6 +93,7 @@ const shader = {
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
     #include <tonemapping_pars_fragment>
+    ${FINITE_GLSL}
     uniform sampler2D tDiffuse;
     uniform sampler2D tDepth;
     uniform sampler2D tBloom0, tBloom1, tBloom2, tBloom3, tBloom4;
@@ -119,7 +121,8 @@ const shader = {
 
     void main() {
       vec4 src = texture2D(tDiffuse, vUv);
-      vec3 c = max(src.rgb, vec3(0.0));
+      // (an overflowed or NaN pixel: black on its own, not NaN through the log and exp below; render/Bloom.js)
+      vec3 c = finiteColor(max(src.rgb, vec3(0.0)), 60000.0);
       // ---- 0. bloom (what UnrealBloomPass's composite + additive blend did) ----------------------------
       if (uBloomOn > 0.0) {
         c += uBloomW[0] * texture2D(tBloom0, vUv).rgb + uBloomW[1] * texture2D(tBloom1, vUv).rgb +

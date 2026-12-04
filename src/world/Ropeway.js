@@ -10,7 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bendMaterial } from '../render/bend.js';
 import { ch } from '../theme.js';
 import { glowMat, setGlow } from './Factories.js';
-import { mountainGeometry } from './Mountains.js';
+import { mountainGeometry, fadeIntoSky, PEAK_ORDER } from './Mountains.js';
 import { AHEAD } from './road.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
@@ -147,11 +147,12 @@ export class Ropeway {
     station(PTS[3][0] - 2, PTS[3][1] - 6, 11, -1); // on a plinth up from the valley floor (-75)
 
     // the peak the top station stands on (the near peaks keep clear of the ropeway: Mountains.js)
-    const peakMat = std({ color: 0x3a4466, roughness: 0.95, flatShading: true, vertexColors: true });
+    const peakMat = fadeIntoSky(std({ color: 0x3a4466, roughness: 0.95, flatShading: true, vertexColors: true }));
     const peak = new THREE.Mesh(mountainGeometry(1), peakMat);
     peak.scale.set(320, 230, 260);
     peak.position.set(-330, -6, -40);
     peak.rotation.y = 0.7;
+    peak.renderOrder = PEAK_ORDER;
     this.root.add(peak);
 
     // cabins (instanced): body, roof + floor skirt, hanger + grip, window band (per-instance colour)

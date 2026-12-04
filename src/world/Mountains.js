@@ -6,6 +6,32 @@ import * as THREE from 'three';
 import { patchBend } from '../render/bend.js';
 import { ROAD_HALF, PropRow, hash } from './road.js';
 
+// Far peaks dissolve into the sky itself, not into its colour. The haze (render/bend.js) blends a far
+// peak towards the sky's gradient, but behind it there are the stars, the moon, the cloud deck, the
+// distant ridges: a peak hazed out to "sky colour" still painted over all of them, a flat sky-coloured
+// cut-out of its shape (holes in the moon and the clouds). In its last stretch of haze the peak now
+// fades out instead (alpha), and it is drawn in the transparent pass after everything in the sky
+// (PEAK_ORDER: after the sky's negative orders, World.js, Clouds.js, and before every ordinary
+// transparent thing, so a lamp's halo in front of a peak isn't painted over): so every peak covers the moon,
+// whatever their distances (the moon is only 780 m out, peaks stand up to ~1 km away and used to drop
+// behind it by depth), and a hazed-out one lets the sky show through. Also for the lone peaks of the
+// gas station and the ropeway.
+export const PEAK_ORDER = -0.5; // (on the mesh)
+const FOG_MIX = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( skyc, fogColor, uMistMix ), fogFactor );';
+export function fadeIntoSky(material) {
+  const base = material.customProgramCacheKey.call(material);
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (sh, r) => {
+    prev?.call(material, sh, r);
+    if (!sh.fragmentShader.includes(FOG_MIX)) console.warn('fadeIntoSky: fog mix not found');
+    sh.fragmentShader = sh.fragmentShader.replace(FOG_MIX, `${FOG_MIX}
+    gl_FragColor.a *= 1.0 - smoothstep( 0.72, 0.98, fogFactor );`);
+  };
+  material.customProgramCacheKey = () => `${base}|skyFade`;
+  material.transparent = true; // (depth is still written: a near peak hides what is behind it)
+  return material;
+}
+
 export function mountainGeometry(seed) {
   const g = new THREE.ConeGeometry(0.5, 1, 9, 4, true).translate(0, 0.5, 0).toNonIndexed();
   const p = g.attributes.position;
@@ -76,6 +102,7 @@ export class Mountains {
       );
     };
     mat.customProgramCacheKey = () => 'mountains';
+    fadeIntoSky(mat);
     const geos = [0, 1, 2].map(mountainGeometry);
     // near peaks: two rows each side; the right side of the serpentine is the drop, peaks stand far
     // across the valley there
@@ -113,7 +140,10 @@ export class Mountains {
           },
         }),
     );
-    for (const r of this.rows) for (const m of r.meshes) scene.add(m);
+    for (const r of this.rows) for (const m of r.meshes) {
+      m.renderOrder = PEAK_ORDER;
+      scene.add(m);
+    }
 
     // distant ridges
     this.ridgeMats = [0, 1].map(

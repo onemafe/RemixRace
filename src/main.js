@@ -238,6 +238,9 @@ function frame(now) {
   // shadow light = the sky's light from above; off inside the tunnel
   const inTunnel = world.biomes.at(D).tunnel ? 1 : 0;
   const sunUp = world.atmo.sunUp ?? 0;
+  // the contact shadow is the night's stand-in: by day the sun's own shadow is there (the parked pink
+  // car has only that), and the blob under it read as a dark rectangle
+  carShadow.material.opacity *= 1 - sunUp;
   // the stylised look (render/look.js): light, lamps, palette, sky, bloom, post
   applyLook(sunUp, { bloom, grade });
   // the key light (the only directional light, render/Shadows.js) is the moon at night (lavender,

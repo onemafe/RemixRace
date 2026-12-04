@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bendMaterial } from '../render/bend.js';
 import { glowMat, groundBanded, loadParts, makeLampParts, makeTrafficVehicle, neon, partOf, radialTexture } from './Factories.js';
-import { mountainGeometry } from './Mountains.js';
+import { mountainGeometry, fadeIntoSky, PEAK_ORDER } from './Mountains.js';
 import { ROAD_HALF, hash } from './road.js';
 import { cssOf, isChannel, themedCanvas } from '../theme.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -529,12 +529,13 @@ export function makeGasStation(mats, PARK_X, map, roadMat = null) {
     const spruce = partOf(parts, 'Spruce_Pine'); // the Blender spruce (tools/blender/build_firstpart.py)
     if (spruce) Object.assign(pineMesh, { geometry: spruce.geometry, material: spruce.material });
   });
-  const peakMat = std({ color: 0x3a4466, roughness: 0.95, flatShading: true, vertexColors: true });
+  const peakMat = fadeIntoSky(std({ color: 0x3a4466, roughness: 0.95, flatShading: true, vertexColors: true }));
   for (const [x, z, h, w, k] of [[-60, 150, 90, 150, 0], [40, 190, 130, 190, 1], [140, 140, 80, 140, 2], [-150, 210, 120, 170, 1], [90, 260, 150, 220, 0]]) {
     const m = new THREE.Mesh(mountainGeometry(k), peakMat);
     m.position.set(x, -4, z);
     m.scale.set(w, h, w * 0.8);
     m.rotation.y = k * 1.3;
+    m.renderOrder = PEAK_ORDER;
     st.add(m);
   }
 

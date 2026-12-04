@@ -6,9 +6,9 @@
   <title>RemixRace</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&display=swap" />
-  <script type="module" crossorigin src="./assets/index-BqptNOBf.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BySORj2a.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&display=swap" />
+  <script type="module" crossorigin src="./assets/index-BXkHLQXp.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-uXZe0y-k.css">
 </head>
 <body>
   <div id="app"></div>
@@ -31,6 +31,29 @@
         <feTurbulence type="fractalNoise" baseFrequency="1.5" numOctaves="1" seed="11" result="g" />
         <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -3 0 0 0 2.7" result="sp" />
         <feComposite in="d" in2="sp" operator="in" />
+      </filter>
+      <!-- the same for small type: barely displaced (it has to stay legible), finer speckle -->
+      <filter id="ragT" x="-10%" y="-30%" width="120%" height="160%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="6" result="n" />
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="1.6" xChannelSelector="R" yChannelSelector="G" result="d" />
+        <feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves="1" seed="14" result="g" />
+        <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -3.2 0 0 0 2.7" result="sp" />
+        <feComposite in="d" in2="sp" operator="in" />
+      </filter>
+      <!-- the cover's ripple over a surface: faint small blotches, a little darker in places and lighter
+           in others, broken into grain (shade: plum, light: white; only where the shape is) -->
+      <filter id="mottle" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="9" result="lo" />
+        <feColorMatrix in="lo" type="matrix" values="0 0 0 0 0.169  0 0 0 0 0.039  0 0 0 0 0.133  -6 0 0 0 2.7" result="sh0" />
+        <feComponentTransfer in="sh0" result="sh"><feFuncA type="table" tableValues="0 0.3 0.3" /></feComponentTransfer>
+        <feColorMatrix in="lo" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  6 0 0 0 -3.3" result="li0" />
+        <feComponentTransfer in="li0" result="li"><feFuncA type="table" tableValues="0 0.45 0.45" /></feComponentTransfer>
+        <feMerge result="spots"><feMergeNode in="sh" /><feMergeNode in="li" /></feMerge>
+        <feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="1" seed="21" result="hi" />
+        <feColorMatrix in="hi" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0" result="ha" />
+        <feComponentTransfer in="ha" result="grain"><feFuncA type="discrete" tableValues="0 1" /></feComponentTransfer>
+        <feComposite in="spots" in2="grain" operator="in" result="gs" />
+        <feComposite in="gs" in2="SourceGraphic" operator="atop" />
       </filter>
       <!-- a blurred shape through a noisy threshold: the cover's pink masses -->
       <filter id="dither" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
@@ -79,10 +102,10 @@
     <canvas class="mass" aria-hidden="true"></canvas>
     <div class="col">
       <div class="tape"></div>
-      <div class="sub">Payta &amp; FMSAO<br />Ophanim &amp; Dione Outsider House Remix</div>
+      <div class="sub rag" data-rag="ragT">Payta &amp; FMSAO<br />Ophanim &amp; Dione Outsider House Remix</div>
       <div class="btns">
-        <a class="b patch track-link" target="_blank" rel="noopener">Слушать трек ↗</a>
-        <button class="b dark patch alt" id="againBtn">Ещё раз</button>
+        <a class="b patch track-link rag" data-rag="ragT" target="_blank" rel="noopener">Слушать трек ↗</a>
+        <button class="b dark patch alt rag" data-rag="ragT" id="againBtn">Ещё раз</button>
       </div>
     </div>
   </div>
@@ -92,27 +115,27 @@
     <div class="col">
       <div class="tape stopped"></div>
       <div class="head rag">пауза</div>
-      <div class="sub">Payta &amp; FMSAO<br />Ophanim &amp; Dione Outsider House Remix</div>
+      <div class="sub rag" data-rag="ragT">Payta &amp; FMSAO<br />Ophanim &amp; Dione Outsider House Remix</div>
       <div class="btns">
-        <button class="b patch" id="resumeBtn">Продолжить</button>
-        <a class="b dark patch alt track-link" target="_blank" rel="noopener">Слушать трек ↗</a>
-        <button class="b dark patch" id="restartBtn">Заново</button>
+        <button class="b patch rag" data-rag="ragT" id="resumeBtn">Продолжить</button>
+        <a class="b dark patch alt track-link rag" data-rag="ragT" target="_blank" rel="noopener">Слушать трек ↗</a>
+        <button class="b dark patch rag" data-rag="ragT" id="restartBtn">Заново</button>
       </div>
-      <div class="kb">Пробел или Esc: продолжить</div>
+      <div class="kb rag" data-rag="ragT">Пробел или Esc: продолжить</div>
     </div>
   </div>
 
   <div id="start" class="screen">
     <canvas class="mass" aria-hidden="true"></canvas>
     <div class="tblock">
-      <div class="artist">Payta &amp; FMSAO</div>
+      <div class="artist rag" data-rag="ragT">Payta &amp; FMSAO</div>
       <div class="title rag">На лобовом<br />стекле</div>
-      <div class="remix">Ophanim &amp; Dione Outsider House Remix</div>
+      <div class="remix rag" data-rag="ragT">Ophanim &amp; Dione Outsider House Remix</div>
     </div>
-    <button id="startBtn" class="go" disabled aria-label="Загрузка"><span class="word">поехали</span><span class="lab"></span></button>
+    <button id="startBtn" class="go" disabled aria-label="Загрузка"><span class="word rag" data-rag="ragT">Поехали!</span><span class="lab"></span></button>
   </div>
 
   <div id="hud" class="hud hidden"></div>
-
+
 </body>
 </html>

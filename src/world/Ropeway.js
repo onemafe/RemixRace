@@ -4,7 +4,11 @@
 //   two haul ropes (one up, one down), two lattice pylons with red aviation lamps, two lit stations
 //   cabins : a dozen per rope, moving at a steady pace (a function of song time, so seeking just
 //            works). Their windows are warm and cosy; each guitar note lights one of the cabins near the
-//            road brighter (alternating ropes), the way the notes switch the gas station on
+//            road brighter (alternating ropes), the way the notes switch the gas station on; on the
+//            kick they all give a little swing on their grips
+//   rope lights : a string of small lamps along both ropes; on every kick a pink pulse sets off along
+//            each, uphill on the up rope and downhill on the down rope, two beats from end to end (so
+//            two are always under way); the stations' glass breathes with the open hats
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bendMaterial } from '../render/bend.js';
@@ -32,6 +36,9 @@ const PER_ROPE = 12;
 const SPEED = 6; // m/s
 const RING = 1.1; // flash decay per beat
 const BODY_COLS = [0xf3e7d6, 0xf08aa6, 0xf2a07a, 0xf3e7d6, 0xe86f8e, 0x8fcfd3];
+const BEAD_STEP = 6; // m between the rope lamps
+const PULSE_BEATS = 2; // a pulse's run from one station to the other
+const PULSE_W = 0.035; // its half-width, of the span
 
 export function ropeY(x) {
   for (let i = 0; i < PTS.length - 1; i++) {
@@ -106,6 +113,29 @@ export class Ropeway {
       const curve = new THREE.CatmullRomCurve3(xs.map((x) => new THREE.Vector3(x, ropeY(x) + 0.35, z)));
       this.root.add(new THREE.Mesh(new THREE.TubeGeometry(curve, xs.length * 2, 0.09, 5), rope));
     }
+
+    // rope lamps: small beads on both ropes (instanced, a colour each: the pulses, update())
+    const beadX = [];
+    for (let x = PTS[0][0] + 16; x <= PTS[3][0] - 16; x += BEAD_STEP) beadX.push(x);
+    this.beadX = beadX;
+    this.beads = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.34, 0.34, 0.34),
+      bendMaterial(new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false })),
+      beadX.length * TRACK_Z.length,
+    );
+    {
+      const d = new THREE.Object3D();
+      let i = 0;
+      for (const z of TRACK_Z) {
+        for (const x of beadX) {
+          d.position.set(x, ropeY(x) + 0.35, z);
+          d.updateMatrix();
+          this.beads.setMatrixAt(i, d.matrix);
+          this.beads.setColorAt(i++, new THREE.Color());
+        }
+      }
+    }
+    this.root.add(this.beads);
 
     // pylons (+ a red aviation lamp each, a slow blink)
     this.lamps = [];
@@ -239,7 +269,8 @@ export class Ropeway {
         const inside = Math.min(x - ends[0], ends[1] - x);
         const k = THREE.MathUtils.smoothstep(inside, 3, 9);
         d.position.set(x, ropeY(x) + 0.35, TRACK_Z[track]);
-        d.rotation.set(0, 0, Math.sin(c.t * 1.3 + i * 1.7) * 0.03); // a gentle swing under the grip
+        // a gentle swing under the grip, and a kick of it on the beat (the two ropes swing apart)
+        d.rotation.set(0, 0, Math.sin(c.t * 1.3 + i * 1.7) * 0.03 + (track ? 1 : -1) * 0.07 * (c.pulse ?? 0));
         d.scale.setScalar(Math.max(k, 1e-3));
         d.updateMatrix();
         this.bodies.setMatrixAt(i, d.matrix);
@@ -252,6 +283,29 @@ export class Ropeway {
     }
     for (const m of [this.bodies, this.trims, this.wins]) m.instanceMatrix.needsUpdate = true;
     this.wins.instanceColor.needsUpdate = true;
+
+    // rope lamps: a dim string, with a pulse setting off on every kick (none without a kick)
+    const SPAN = PTS[3][0] - PTS[0][0];
+    const ph = c.beat - Math.floor(c.beat);
+    let bi = 0;
+    for (let track = 0; track < TRACK_Z.length; track++) {
+      for (const x of this.beadX) {
+        // u: along the run, 0 where the pulses set off (the valley on the up rope, the top on the down)
+        const u = track === 0 ? (PTS[3][0] - x) / SPAN : (x - PTS[0][0]) / SPAN;
+        let p = 0;
+        if (c.kick) {
+          for (let a = ph; a < PULSE_BEATS; a += 1) {
+            const du = (u - a / PULSE_BEATS) / PULSE_W;
+            p += Math.exp(-du * du) * (1 - 0.35 * (a / PULSE_BEATS));
+          }
+        }
+        col.copy(ch.accentSoft).multiplyScalar(0.35).lerp(ch.accent, Math.min(1, p)).multiplyScalar(1 + 3 * p);
+        this.beads.setColorAt(bi++, col);
+      }
+    }
+    this.beads.instanceColor.needsUpdate = true;
+    // the stations' glass breathes with the open hats
+    for (const m of this.winMats) setGlow(m, 1.3 + 0.9 * (c.hat ?? 0));
 
     // aviation lamps: a slow blink, out of step
     this.lamps.forEach((l, k) => setGlow(l.material, Math.sin(c.t * 2.0 + k * 2.4) > 0.55 ? 2.2 : 0.25));

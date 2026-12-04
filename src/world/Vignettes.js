@@ -3,7 +3,9 @@
 //                 viaduct across the valley, overtaking us up the serpentine
 //   paraglider  : over the valley on the serpentine, and again over the sea along the coast; LED
 //                 leading edge, lazy S-turns, coming down as we close in: we pass close beside it,
-//                 just off the road and not much higher than a lamp post
+//                 just off the road and not much higher than a lamp post. A soft pink glow round the
+//                 canopy (it was hard to make out against the night) breathes with the kick, a white
+//                 strobe at the pilot's harness flashes on the open hats
 //   dolphins    : a pod keeping pace with us, jumping in turn on the beats (coast, then under the
 //                 bridge), with splashes on take-off and landing. Where the bridge starts (deck still
 //                 low over the water on both sides) they leap right across the road ahead of us, one
@@ -22,6 +24,7 @@ import { bendMaterial } from '../render/bend.js';
 import { glowMat, loadParts, partOf, partsGroup, radialTexture, setGlow } from './Factories.js';
 import { makeYacht, danceLights, makeTrain, makeViaduct, TRAIN } from './BridgeLife.js';
 import { makePropPlane } from './SkyLife.js';
+import { ch } from '../theme.js';
 
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
@@ -168,6 +171,12 @@ export class Vignettes {
     this.gliderGlow = gl.glow;
     this.root.add(this.glider);
     this.gliders = GLIDERS.map((o) => ({ ...o, sPass: this.sAt(o.pass), tPass: map.timeAtBeat(o.pass) }));
+    // its glow and strobe: camera-facing planes (bent like the glider, so they stay on it far off)
+    this.gliderHalo = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), additive());
+    this.gliderHalo.scale.setScalar(17);
+    this.gliderStrobe = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), additive());
+    this.gliderStrobe.scale.setScalar(2.6);
+    this.root.add(this.gliderHalo, this.gliderStrobe);
 
     // ---- dolphins
     const dMat = std({ color: 0xffffff, roughness: 0.3, metalness: 0.15, vertexColors: true, emissive: 0x1d4c66 });
@@ -249,8 +258,16 @@ export class Vignettes {
       this.glider.position.set(o.x + o.sway * turn, o.y + sink + 1.2 * Math.sin(t * 0.4), -rel);
       this.glider.rotation.set(0.05, 0.25 * Math.cos(t * 0.25 + o.pass), -0.35 * Math.cos(t * 0.25 + o.pass), 'YXZ');
       setGlow(this.gliderGlow, 1.2 + 2.5 * c.pulse);
+      // the glow sits round the middle of the canopy, the strobe at the harness
+      this.glider.updateMatrixWorld();
+      this.gliderHalo.position.set(0, 3.6, 0).applyMatrix4(this.glider.matrixWorld);
+      this.gliderStrobe.position.set(0, -1.6, 0.4).applyMatrix4(this.glider.matrixWorld);
+      this.gliderHalo.quaternion.copy(camera.quaternion);
+      this.gliderStrobe.quaternion.copy(camera.quaternion);
+      this.gliderHalo.material.color.copy(ch.accent).multiplyScalar(0.22 + 0.4 * c.pulse);
+      this.gliderStrobe.material.color.setScalar(0.15 + 2.6 * (c.hat ?? 0));
     }
-    this.glider.visible = gv;
+    this.glider.visible = this.gliderHalo.visible = this.gliderStrobe.visible = gv;
 
     // (where the coast yacht is: the dolphins leap over it)
     const ys = this.yachtS + 30 * (t - this.yachtT); // cruising our way: it stays in view for a while

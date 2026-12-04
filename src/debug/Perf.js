@@ -3,7 +3,7 @@
 //
 //   perf        show the overlay: fps, mean / worst frame time and JS time per frame over the last
 //               second, the pixel ratio and the size the 3D view is drawn at
-//   dpr=<n>     pixel ratio (default: 1.5 on phones, 2 on computers; the screen's own is the limit)
+//   dpr=<n>     pixel ratio (default: 2; the screen's own is the limit)
 //   bloom=0     no bloom pass
 //   shadows=0   the key light casts no shadows
 //   ink=0       no ink outlines / crease lines (the grade pass skips its depth taps)

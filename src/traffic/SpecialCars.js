@@ -19,7 +19,7 @@ import { glowMat, loadParts, partOf, radialTexture, groundBanded } from '../worl
 
 export const SPECIAL = {
   // self: own speed as a fraction of ours at the meeting beat (traffic is 0.5)
-  carrier: { L: 18, w: 2.6, h: 3.1, self: 0.8 },
+  carrier: { L: 18, w: 2.6, h: 3.1, self: 0.72 },
   tow: { L: 9, w: 2.5, h: 2.5, self: 0.5 },
   mound: { L: 4.6, w: 3.0, h: 1.3, self: 0 },
   party: { L: 4.6, w: 2.0, h: 1.2, self: 0.5 },

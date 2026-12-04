@@ -94,9 +94,48 @@ const reflect = (v) => (v < 0 ? -v : v > LANES - 1 ? 2 * (LANES - 1) - v : v);
 
 // Road distance of a vehicle's rear at edit time ts (D = our distance then). Before we reach it, it
 // drives at its own constant speed; from the meeting on it keeps a fixed fraction of OUR speed, so
-// when we slow down (into the bridge, the outro) it slows down too and never catches up with us again.
+// when we slow down (into the bridge) it slows down too and never catches up with us again. At the
+// end (met from FLOW_FROM on) it doesn't stop with us: it keeps that share while we're fast, but
+// never drops below FLOW_V, so as we ease into the lot the traffic pulls past us and drives on
 export function vehicleS(v, ts, D) {
-  return ts <= v.tbs ? v.sMeet + v.vSelf * (ts - v.tbs) : v.sMeet + v.fAfter * (D - v.dMeet);
+  if (v.endCar) {
+    // an end card car: at FLOW_V up to our stall and on; until its last seconds of approach it keeps
+    // out of sight behind us (we're still driving then)
+    const s = v.sMeet + FLOW_V * (ts - v.tbs);
+    return ts < v.tbs - END_APPROACH ? Math.min(s, D - END_HIDE) : s;
+  }
+  if (ts <= v.tbs) return v.sMeet + v.vSelf * (ts - v.tbs);
+  if (v.flow) return v.sMeet + flowAt(v.flow, ts) - v.flow0;
+  return v.sMeet + v.fAfter * (D - v.dMeet);
+}
+const FLOW_FROM = 376; // beat: out of the city, the way to the lot
+const FLOW_V = 10; // m/s
+// the way into the lot (metres before the stop): from the first, nothing we would meet on our way
+// across to the right, wherever we start the parking manoeuvre from (Player.js: PARK_IN); from the
+// second we're past the middle of the road and the two left lanes may have cars again
+const PARK_CLEAR = [150, 80];
+// the end card: cars coming up the two left lanes from behind and on past the lot [first, last, every]
+const END_CARS = [442, 502, 8]; // (the first one well after we've stopped: see END_APPROACH)
+const END_APPROACH = 4; // s
+const END_HIDE = 40; // m behind us (out of the draw range)
+// cumulative distance (edit time grid) of a vehicle at max(f x our speed, FLOW_V); one table per share
+const _flows = new WeakMap();
+function flowTable(map, f) {
+  let byF = _flows.get(map);
+  if (!byF) _flows.set(map, (byF = new Map()));
+  if (byF.has(f)) return byF.get(f);
+  const G = editGrid(map);
+  const C = new Float64Array(G.n);
+  for (let k = 1; k < G.n; k++) C[k] = C[k - 1] + Math.max(f * (G.Ds[k] - G.Ds[k - 1]), FLOW_V * G.STEP);
+  const F = { STEP: G.STEP, n: G.n, C };
+  byF.set(f, F);
+  return F;
+}
+function flowAt(F, ts) {
+  const x = Math.max(0, ts / F.STEP);
+  const k = Math.floor(x);
+  if (k >= F.n - 1) return F.C[F.n - 1] + FLOW_V * (ts - (F.n - 1) * F.STEP); // (after the song)
+  return F.C[k] + (F.C[k + 1] - F.C[k]) * (x - k);
 }
 
 // Own speed before the meeting: a fraction of ours at the meeting beat, but never so fast that it
@@ -440,9 +479,19 @@ export function buildVehicles(map, roll, avoid = () => false, clear = []) {
       }
     }
   });
+  // the end card's cars: met (pass our stall) on their beat, at FLOW_V all along (vehicleS: flow)
+  for (let b = END_CARS[0], k = 0; b <= END_CARS[1]; b += END_CARS[2], k++) {
+    const v = add({ b, lane: k % 2, kind: 'calm', type: rnd(k, 9) < 0.25 ? 'van' : 'car' });
+    if (v) Object.assign(v, { vSelf: FLOW_V, fAfter: 0, endCar: true, flow: true });
+  }
   const lanesOf = (v) => [v.lane0, ...v.moves.map((m) => m.to)];
+  const leftOnly = (v) => lanesOf(v).every((l) => l <= 1);
+  const beatAtS = (s) => map.beatAt(map.songTime(editTimeAtS(map, s)));
+  const parkB = beatAtS(map.endDistance - PARK_CLEAR[0]);
+  const leftB = beatAtS(map.endDistance - PARK_CLEAR[1]);
   const out = V.filter(
     (v) =>
+      (v.endCar || v.b < parkB || (v.b >= leftB && leftOnly(v))) &&
       !clear.some((c) => v.b >= c.b0 && v.b <= c.b1 && lanesOf(v).includes(c.lane)) &&
       (SPECIAL[v.type] ||
         v.ride ||
@@ -452,6 +501,13 @@ export function buildVehicles(map, roll, avoid = () => false, clear = []) {
           return db >= lo && db <= hi && lanesOf(v).includes(sp.lane0);
         })),
   );
+  // the end's traffic in the left lanes doesn't stop with us (the rest falls behind and stays there)
+  for (const v of out) {
+    if (v.endCar) continue;
+    if (v.b >= FLOW_FROM && v.fAfter > 0 && leftOnly(v)) v.flow = flowTable(map, v.fAfter);
+    else continue;
+    v.flow0 = flowAt(v.flow, v.tbs);
+  }
   out.sort((a, b) => a.tb - b.tb);
   return dropClashes(map, out);
 }
@@ -539,6 +595,7 @@ export class Traffic {
   constructor(scene, map, mats, roll, avoid, clear) {
     this.map = map;
     this.vehicles = buildVehicles(map, roll, avoid, clear);
+    this._flow0 = this.vehicles.findIndex((v) => v.flow);
     this.state = new Uint8Array(this.vehicles.length); // 0 ahead, 1 passed, 2 hit
     this.tEvent = new Float32Array(this.vehicles.length);
     this._lastT = -1;
@@ -723,7 +780,7 @@ export class Traffic {
     // after a seek: everything already behind us counts as passed, the rest is fresh
     this.vehicles.forEach((v, i) => {
       const sr = vehicleS(v, this.map.st(t), D);
-      this.state[i] = sr + v.L < D - CAR_HALF_L ? 1 : 0;
+      this.state[i] = sr + v.L < D - CAR_HALF_L && !v.endCar ? 1 : 0;
       this.tEvent[i] = -1e9;
     });
   }
@@ -748,7 +805,8 @@ export class Traffic {
     this._np = 0;
     let ground = 0;
     let kick = 0;
-    const i0 = this._first(ts - 6);
+    // (the end's traffic comes back past us long after we met it)
+    const i0 = Math.min(this._first(ts - 6), this._flow0 !== -1 && ts > V[this._flow0].tbs ? this._flow0 : Infinity);
     for (let i = i0; i < V.length && n < MAX; i++) {
       const v = V[i];
       if (v.tbs > ts + 25) break;
@@ -801,7 +859,7 @@ export class Traffic {
           }
         }
       }
-      if (this.state[i] === 0 && zFront > CAR_HALF_L) {
+      if (this.state[i] === 0 && zFront > CAR_HALF_L && !v.endCar) {
         this.state[i] = 1;
         this.tEvent[i] = t;
       }

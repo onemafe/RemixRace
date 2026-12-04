@@ -46,10 +46,11 @@ function dollyAt(beat) {
   const v0 = (2 * DOLLY_BACK) / (DOLLY[1] - DOLLY[0]);
   return 2 * s ** 3 - 3 * s * s + 1 + (s ** 3 - 2 * s * s + s) * v0;
 }
-// The intro's letterbox (fx/Cinema.js draws it), in vh, before it snaps open on the kick: on through
-// the intro, squeezing in over the last two bars; deeper on phones (11 vh reads as a thin line there).
+// The intro's letterbox (fx/Cinema.js draws it), in vh, before it snaps open on the kick: one height
+// through the whole intro (it used to squeeze in over the last two bars: read as the bars rising, then
+// dropping away); deeper on phones (a thin line there otherwise).
 export function introBarsVh(beat, phone) {
-  return (11 + 3 * ss(KICK_IN - 8, KICK_IN - 0.2, beat)) * (phone ? 1.6 : 1);
+  return 14 * (phone ? 1.6 : 1);
 }
 // Under deep bars (phones, upright) the chase pose has the car low enough for the bottom bar to cover
 // it: the picture is lifted (a lens shift: the view itself doesn't change) so the car stays just

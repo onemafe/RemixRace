@@ -27,12 +27,12 @@ html, body {
   inset: 0;
   background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0.85) 100%);
 }
-#cinema .lb { left: 0; right: 0; height: 11vh; background: #000; }
+#cinema .lb { left: 0; right: 0; height: 14vh; background: #000; }
 #cinema .lb.top { top: 0; }
 #cinema .lb.bot { bottom: 0; }
 #cinema .title {
   left: max(16px, 6vw, calc(env(safe-area-inset-left) + 12px));
-  bottom: calc(11vh + 4vh);
+  bottom: calc(14vh + 4vh);
   opacity: 0;
   text-shadow: 0 0 18px rgba(255, 79, 163, 0.55);
 }
@@ -51,7 +51,7 @@ body.warm #cinema .steer-hint.r { background: linear-gradient(to left, rgba(240,
 #cinema .steer-hint.l b, #cinema .steer-hint.l i { left: max(18px, calc(env(safe-area-inset-left) + 10px)); }
 #cinema .steer-hint.r b, #cinema .steer-hint.r i { right: max(18px, calc(env(safe-area-inset-right) + 10px)); }
 /* phones: the intro bars are deeper (fx/Cinema.js), the title sits above them */
-@media (pointer: coarse) { #cinema .title { bottom: calc(18vh + 3vh); } }
+@media (pointer: coarse) { #cinema .title { bottom: calc(22.4vh + 3vh); } }
 #cinema .t-artist { font-size: clamp(12px, 1.6vw, 18px); letter-spacing: 0.32em; text-transform: uppercase; opacity: 0.8; }
 #cinema .t-name { font-size: clamp(26px, 5vw, 60px); font-weight: 300; letter-spacing: 0.04em; margin: 4px 0 6px; }
 #cinema .t-remix { font-size: clamp(11px, 1.3vw, 14px); letter-spacing: 0.18em; opacity: 0.6; }
@@ -125,6 +125,11 @@ body.warm #cinema .steer-hint.r { background: linear-gradient(to left, rgba(240,
 }
 /* (scrolled from fx/NewsCam.js: it runs on while the inset is away) */
 #news .news-run { display: inline-block; padding-left: 100%; will-change: transform; }
+/* computers: a corner window, not half the screen (the type scaled down with it) */
+@media (pointer: fine) {
+  #news { width: clamp(300px, 30vw, 580px); }
+  #news .news-live, #news .news-bug, #news .news-ticker { font-size: clamp(10px, 0.68vw, 13px); }
+}
 /* phones held sideways: a corner window, smaller (the road needs the rest) */
 @media (pointer: coarse) {
   #news { top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); width: clamp(200px, 40vw, 420px); }
@@ -160,7 +165,7 @@ svg.defs { position: absolute; width: 0; height: 0; }
    the whole area, each time a screen shows or fades. Until a bake is ready the plain shape shows. */
 /* torn type: the baked canvas over the element, whose own text turns transparent */
 .rag { position: relative; }
-.rag.baked { color: transparent; }
+.rag.baked { color: transparent !important; } /* (over .b.dark, .go .word: they set their own colour) */
 .rag > canvas.rag-art { position: absolute; pointer-events: none; }
 /* a torn paper patch behind the element: only the edges are rough, the text stays crisp */
 .patch { position: relative; z-index: 0; isolation: isolate; }
@@ -213,13 +218,13 @@ svg.defs { position: absolute; width: 0; height: 0; }
   letter-spacing: 0.04em;
   color: var(--plum);
   opacity: 0;
-  transition: opacity 0.4s;
+  transition: opacity 0.4s, transform 0.15s;
 }
 .go .full { opacity: 0; transition: opacity 0.4s; }
 .go.ready { cursor: pointer; }
 .go.ready .full, .go.ready .word { opacity: 1; }
 .go.ready .dev, .go.ready .lab { visibility: hidden; }
-.go.ready:hover svg, .go.ready:hover canvas.full { transform: translate(2px, -2px); }
+.go.ready:hover svg, .go.ready:hover canvas.full, .go.ready:hover .word { transform: translate(2px, -2px); }
 .go:focus-visible { outline: 2px solid #fff; outline-offset: 6px; }
 
 /* pause and the end card: one layout. A column on one centre axis, the pink mass fitted round it */

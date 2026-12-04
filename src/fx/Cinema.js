@@ -1,6 +1,6 @@
 // Film-style framing in DOM overlays, all driven by the beat:
-//   fade in from black, letterbox + title card through the intro, a tension squeeze in the last two
-//   bars before the kick, then a flash and the bars snap open on the first kick (bar 16).
+//   fade in from black, letterbox + title card through the intro (the bars hold one height), then a
+//   flash and the bars snap open on the first kick (bar 16).
 //   In the outro the bars come back and, as the camera's final crane settles, the end card fades in
 //   (src/ui/Screens.js: the cassette, a link to the track, "Ещё раз"); the picture stays, no fade to
 //   black. On phones the bars only frame the intro, and deeper there (no bars in the outro; the vignette
@@ -39,9 +39,9 @@ export class Cinema {
     // under the end card
     const black = 1 - ss(0, 16, this.map.S(beat));
 
-    // letterbox height (vh): on through the intro, squeeze before the kick, snap open on it,
+    // letterbox height (vh): on through the intro, snap open on the kick,
     // back for the outro
-    // (the intro's height, squeeze and phone depth: camera/CameraRig.js, whose camera keeps our car
+    // (the intro's height and phone depth: camera/CameraRig.js, whose camera keeps our car
     // above the bottom bar)
     let lb = introBarsVh(beat, this.phone);
     lb *= 1 - ss(KICK_IN, KICK_IN + 1.5, beat);
@@ -72,7 +72,7 @@ export class Cinema {
       this.endEl.classList.toggle('live', card > 0.5);
     }
 
-    // control hint: in during the squeeze, full on the kick, gone 4 bars later
+    // control hint: in over the last bar before the kick, full on the kick, gone 4 bars later
     const h = ss(KICK_IN - 4, KICK_IN, beat) * (1 - ss(KICK_IN + 12, KICK_IN + 16, beat));
     if (this.phone) {
       const idle = 0.55 + 0.35 * pulse;

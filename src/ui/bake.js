@@ -88,7 +88,7 @@ function patchUrl(w, h, color, alt) {
       .join(' ');
     const content =
       `<defs><clipPath id="pc"><polygon points="${pts}"/></clipPath></defs>` +
-      `<g clip-path="url(#pc)"><g filter="url(#ragS)"><rect x="0" y="0" width="${w}" height="${h}" fill="${color}"/></g></g>`;
+      `<g clip-path="url(#pc)"><g filter="url(#mottle)"><g filter="url(#ragS)"><rect x="0" y="0" width="${w}" height="${h}" fill="${color}"/></g></g></g>`;
     patchUrls.set(key, bakeUrl(content, [0, 0, w, h], density(3)));
   }
   return patchUrls.get(key);
@@ -111,7 +111,7 @@ export function watchPatches(root = document) {
   root.querySelectorAll('.patch').forEach((el) => ro.observe(el));
 }
 
-// ---------- torn type (.rag: the start title, "пауза") ----------
+// ---------- torn type (.rag: the start title, "пауза"; the small type and the button labels too) ----------
 // Was: the element's text through #rag. Now the text is drawn into a canvas glyph by glyph where the
 // page laid it out (so the font, size, spacing and line breaks are the page's own), that goes through
 // #rag as an image, and the result sits over the element, whose own text turns transparent (it stays
@@ -136,6 +136,7 @@ export async function bakeRag(el) {
   ctx.textBaseline = 'alphabetic';
   const m = ctx.measureText('Н');
   const ascent = m.fontBoundingBoxAscent ?? parseFloat(cs.fontSize) * 0.935;
+  const upper = cs.textTransform === 'uppercase'; // (the page shows it so, the text node doesn't)
   const range = document.createRange();
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -145,11 +146,12 @@ export async function bakeRag(el) {
       range.setStart(n, i);
       range.setEnd(n, i + 1);
       const q = range.getClientRects()[0];
-      if (q) ctx.fillText(t[i], q.left - box.left + RAG_PAD, q.top - box.top + RAG_PAD + ascent);
+      if (q) ctx.fillText(upper ? t[i].toUpperCase() : t[i], q.left - box.left + RAG_PAD, q.top - box.top + RAG_PAD + ascent);
     }
   }
   const src = tc.toDataURL();
-  const content = `<image x="0" y="0" width="${W}" height="${H}" href="${src}" xlink:href="${src}" filter="url(#rag)"/>`;
+  // (small type: data-rag="ragT", a gentler filter that keeps it legible)
+  const content = `<image x="0" y="0" width="${W}" height="${H}" href="${src}" xlink:href="${src}" filter="url(#${el.dataset.rag || 'rag'})"/>`;
   let art = el.querySelector(':scope > canvas.rag-art');
   if (!art) {
     art = document.createElement('canvas');

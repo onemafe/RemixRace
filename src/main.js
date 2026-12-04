@@ -309,9 +309,9 @@ function frame(now) {
   // warm-up compiles them in parallel instead)
   if (!running) return prof?.end();
   prof?.lap('ui');
-  composer.render();
+  if (perfOpts.draw) composer.render();
   prof?.lap('render');
-  news.render([rain.lines]); // live TV inset while we're in the helicopter's spotlight (after the main frame)
+  if (perfOpts.draw) news.render([rain.lines]); // live TV inset while we're in the helicopter's spotlight (after the main frame)
   prof?.sync(); // (prof=gpu: the inset's GPU time goes into its lap)
   prof?.lap('news');
   perfHud?.frame(t0, performance.now() - t0, now, editT);

@@ -11,6 +11,8 @@
 //   cull=0      no culling of the bent world (render/cull.js): everything drawn, as before
 //   clock=raw   the world runs on the audio clock as it is (steps of an audio buffer on iPhone), not
 //               the smoothed one (Conductor.frameTime)
+//   draw=0      the game runs but draws no 3D (the view stays empty): is a stall in the drawing?
+//   ui=0        no page layers over the 3D view (title, vignette, flash, hints, HUD, TV frame)
 //
 // Frame time is the time between frames, so it shows the GPU as well (the frame waits for it), capped
 // by the screen's refresh rate; JS time is the game loop alone. Clock: how far each frame's step of song
@@ -27,7 +29,14 @@ export const perfOpts = {
   fxaa: num('fxaa') !== 0,
   cull: num('cull') !== 0,
   clock: q.get('clock') !== 'raw',
+  draw: num('draw') !== 0,
+  ui: num('ui') !== 0,
 };
+if (!perfOpts.ui) {
+  const st = document.createElement('style');
+  st.textContent = '#cinema,#hud,#keyHint,#pauseBtn,#news{display:none!important}';
+  document.head.appendChild(st);
+}
 
 export class PerfHud {
   constructor(renderer) {

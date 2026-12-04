@@ -41,7 +41,7 @@ const TYPES = {
 // [beat, type, chain?, side?]
 //   chain: a plain truck in the same lane, placed so that flying off the first one's kicker lands us on
 //          its roof (chainBeat); we roll off its front
-//   side : a plain truck in the next lane alongside the carrier's deck, its roof about level with it:
+//   side : a plain truck in the next lane, faster than the carrier, alongside as we ride its deck (roof about level):
 //          swerve over onto it and drop off its front instead
 // Their lane is picked by the bass line (most records along the ride, see liftScore)
 const SPECIALS = [
@@ -55,8 +55,8 @@ const SPECIALS = [
   [140, 'tow'],
   [152, 'mound'],
   [162, 'party'],
-  [172, 'carrier', null, 'side'],
-  [178, 'mound'],
+  [172, 'mound'],
+  [178, 'carrier', null, 'side'],
   [186, 'tow', 'truck'], // under the sea cliff, right before the bridge: tow truck -> truck roof
   [200, 'carrier', null, 'side'], // the break: up the bridge hump
   [207, 'party'],
@@ -81,7 +81,12 @@ const CHAIN_SELF = 0.65;
 // smallest gap between the two vehicles at take-off
 const CHAIN_LAND = [6, 5, 4.5, 4];
 const CHAIN_GAP = 1.2;
-const SIDE_AT = 5; // a side truck's rear is this far along the carrier (where its deck begins)
+// a side truck drives faster than its carrier (our time on its roof is what we swerve over for): it
+// draws up alongside as we climb the carrier, and when we're SIDE_DECK m along the carrier (up on the
+// deck), its rear is SIDE_REAR m behind our centre
+const SIDE_SELF = 0.92;
+const SIDE_DECK = 7;
+const SIDE_REAR = 1;
 const NUDGE = [0, -0.5, 0.5, -1, 1, -1.5, 1.5, -2, 2]; // beats a ramp may move to sit under the bass line
 const SAME_LANE = 12; // beats: specials this close to each other go into different lanes
 const BODY_SPECIAL = { carrier: new THREE.Color(0xe4e6f0), tow: new THREE.Color(0xf2c14e), mound: new THREE.Color(1, 1, 1), party: new THREE.Color(0xb3262f) }; // party: cherry red
@@ -234,16 +239,16 @@ function chainBeat(map, v, type) {
   return null;
 }
 
-// The meeting beat of a vehicle driving just like `v` whose rear runs `off` metres ahead of v's rear
-function sideBeat(map, v, off) {
-  const ts0 = v.tbs - 3; // before both meetings: both at their own speed, the gap holds
-  const [, D0] = atEdit(map, ts0);
-  const s0 = vehicleS(v, ts0, D0);
-  let a = v.b;
+// The meeting beat of a side truck (at SIDE_SELF of our speed) for carrier v, or null
+function sideBeat(map, v) {
+  const ts = editTimeAtU(map, v, SIDE_DECK);
+  if (ts === null) return null;
+  // the later it is met, the further ahead it is then
+  let a = v.b - 6;
   let b = v.b + 12;
   for (let k = 0; k < 40; k++) {
     const m = (a + b) / 2;
-    if (vehicleS(motion(map, m, 0, v), ts0, D0) - s0 < off) a = m;
+    if (uAt(map, { ...motion(map, m, SIDE_SELF) }, ts) > SIDE_REAR) a = m;
     else b = m;
   }
   return (a + b) / 2;
@@ -439,8 +444,8 @@ export function buildVehicles(map, roll, avoid = () => false, clear = []) {
       if (then && b2 === null) continue;
       const next = then ? { b: b2, type: then, L: TYPES[then].L, ...motion(map, b2, 0, probe) } : null;
       // a carrier with a truck alongside: only where the truck fits into a lane next to it
-      const bs = side ? sideBeat(map, probe, SIDE_AT) : null;
-      const truck = side ? { b: bs, type: 'truck', L: TYPES.truck.L, ...motion(map, bs, 0, probe) } : null;
+      const bs = side ? sideBeat(map, probe) : null;
+      const truck = bs !== null ? { b: bs, type: 'truck', L: TYPES.truck.L, ...motion(map, bs, SIDE_SELF) } : null;
       const sideLanes = (lane) =>
         [lane + 1, lane - 1].filter((l) => inRoad(l) && !avoid(l, b) && !avoid(l, bs) && !taken(l, truck));
       for (const lane of order) {
@@ -449,7 +454,7 @@ export function buildVehicles(map, roll, avoid = () => false, clear = []) {
         if (next) sc += liftScore(next, lane); // (its roof)
         const offBass = !roll.busy(lane, b, 1, 1) && (b2 === null || !roll.busy(lane, b2, 1, 1));
         if (sc === 0 && !offBass) continue; // on the bass line only to lift its records
-        const rank = sc + (side && sideLanes(lane).length ? 1000 : 0);
+        const rank = sc + (truck && sideLanes(lane).length ? 1000 : 0);
         if (!best || rank > best[0]) best = [rank, b, lane, probe, b2];
       }
     }
@@ -466,12 +471,12 @@ export function buildVehicles(map, roll, avoid = () => false, clear = []) {
       }
     }
     if (side) {
-      const bs = sideBeat(map, v, SIDE_AT);
-      const truck = { b: bs, type: 'truck', L: TYPES.truck.L, ...motion(map, bs, 0, v) };
-      const sides = [lane + 1, lane - 1].filter((l) => inRoad(l) && !avoid(l, b) && !avoid(l, bs) && !taken(l, truck));
+      const bs = sideBeat(map, v);
+      const truck = bs !== null && { b: bs, type: 'truck', L: TYPES.truck.L, ...motion(map, bs, SIDE_SELF) };
+      const sides = truck ? [lane + 1, lane - 1].filter((l) => inRoad(l) && !avoid(l, b) && !avoid(l, bs) && !taken(l, truck)) : [];
       sides.sort((x, y) => liftScore(truck, y) - liftScore(truck, x)); // (more records on its roof)
       for (const sl of sides) {
-        const w = add({ b: bs, lane: sl, kind: 'ride', type: 'truck', like: v, ride: true, onBass: true });
+        const w = add({ b: bs, lane: sl, kind: 'ride', type: 'truck', self: SIDE_SELF, ride: true, onBass: true });
         if (w) {
           specials.push(w);
           break;

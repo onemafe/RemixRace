@@ -18,7 +18,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bendMaterial } from '../render/bend.js';
 import { glowMat, makeShadowMaterial, crease, CREASE } from '../world/Factories.js';
 import { LANES, laneX, AHEAD, BEHIND, hash } from '../world/road.js';
-import { SPECIAL, surfaceAt, buildSpecialModels, PARTY_CONES } from './SpecialCars.js';
+import { SPECIAL, PROFILE, surfaceAt, buildSpecialModels, PARTY_CONES, JUMP_G } from './SpecialCars.js';
 import { ch } from '../theme.js';
 import { sendInstances } from '../render/sendInstances.js';
 
@@ -37,32 +37,46 @@ const TYPES = {
   ...SPECIAL,
 };
 // special vehicles by meeting beat (bars 72-88 and 103-107 are cut in the short edit and drop out)
+// A third field chains a second vehicle onto the first one's jump: a car carrier in the same lane, placed
+// so that flying off the first one's kicker lands us on its deck (chainAfter), then off its front.
 const SPECIALS = [
-  // ramps (mound / tow / carrier) every 3-4 bars, a party car now and then in between; none in the
+  // ramps (mound / tow / carrier) every 2-4 bars, a party car now and then in between; none in the
   // tunnel's ceiling, while the pink car is with us (212-248) or in the build-up into drop 2
   [76, 'mound'], // groove: the serpentine
   [92, 'tow'],
+  [100, 'tow', 'carrier'], // tow truck -> car carrier
   [108, 'mound'],
   [122, 'party'], // in the tunnel (with its echo)
-  [140, 'tow'], // drop 1 along the coast
+  [132, 'mound'], // drop 1: out of the tunnel along the coast
+  [140, 'tow'],
   [152, 'mound'],
   [162, 'party'],
   [172, 'carrier'],
-  [186, 'tow'],
+  [178, 'mound'],
+  [186, 'tow', 'carrier'], // under the sea cliff, right before the bridge: tow truck -> car carrier
   [200, 'carrier'], // the break: up the bridge hump
   [207, 'party'],
   [266, 'carrier'], // drop 2 downtown
-  [280, 'mound'],
+  [274, 'tow', 'carrier'], // tow truck -> car carrier
+  [284, 'mound'],
   [296, 'tow'],
   [308, 'party'],
   [320, 'carrier'],
   [336, 'mound'],
   [348, 'party'],
   [360, 'tow'], // the peak
+  [367, 'carrier'],
   [374, 'mound'],
-  [397, 'tow'], // outro
+  [390, 'mound'], // outro
+  [397, 'tow'],
   [405, 'party'],
 ];
+// a chained pair drives at this share of our speed (both alike, so the gap between them holds)
+const CHAIN_SELF = 0.65;
+// where on the carrier we come down (metres from its rear: the deck runs from 5 to 16.8), first choice
+// first; the smallest gap between the two vehicles at take-off
+const CHAIN_LAND = [9, 8, 7, 6];
+const CHAIN_GAP = 0.8;
 const BODY_SPECIAL = { carrier: new THREE.Color(0xe4e6f0), tow: new THREE.Color(0xf2c14e), mound: new THREE.Color(1, 1, 1), party: new THREE.Color(0xb3262f) }; // party: cherry red
 
 const DANCE = [0, 1, 0, -1];
@@ -95,12 +109,128 @@ function selfSpeed(map, tb, f) {
   return Math.max(0, v);
 }
 
+// how a vehicle met on beat b, at `f` of our speed, moves (the fields vehicleS reads). like: another
+// vehicle whose speeds it takes over exactly (the second of a chain: the gap between the two holds)
+function motion(map, b, f, like = null) {
+  const tb = map.timeAtBeat(b);
+  const vSelf = like ? like.vSelf : selfSpeed(map, tb, f);
+  const vUs = map.speedAt(tb);
+  const dMeet = map.distanceAt(tb);
+  const fAfter = like ? like.fAfter : vUs > 0.1 ? Math.min(0.92, vSelf / vUs) : 0;
+  // sMeet: our front reaches its rear on the meeting beat
+  return { tb, tbs: map.st(tb), vSelf, dMeet, fAfter, sMeet: dMeet + CAR_HALF_L };
+}
+
+// ---- jumps (pure functions of the song, like everything else): where we fly when we take a kicker
+// edit time -> [song time, our distance]
+const atEdit = (map, ts) => {
+  const t = map.songTime(ts);
+  return [t, map.distanceAt(t)];
+};
+// our centre in the vehicle's frame (metres from its rear) at edit time ts
+function uAt(map, v, ts) {
+  const [, D] = atEdit(map, ts);
+  return D - vehicleS(v, ts, D);
+}
+// edit time at which our centre is u metres from the vehicle's rear (we close in on everything)
+function editTimeAtU(map, v, u) {
+  let a = v.tbs - 4;
+  let b = v.tbs + 20;
+  if (uAt(map, v, b) < u) return null;
+  for (let k = 0; k < 40; k++) {
+    const m = (a + b) / 2;
+    if (uAt(map, v, m) < u) a = m;
+    else b = m;
+  }
+  return (a + b) / 2;
+}
+// the kicker we fly off (its top edge: u, height, launch speed), or null
+export function kickEdge(type) {
+  const P = PROFILE[type];
+  if (!P) return null;
+  for (let i = P.length - 1; i >= 0; i--) if (P[i].kick) return { u: P[i].u1, h: P[i].h1, kick: P[i].kick };
+  return null;
+}
+// seconds in the air off edge e until we come down to height h (null: we never get that high)
+function airTime(e, h) {
+  const disc = e.kick * e.kick - 2 * JUMP_G * (h - e.h);
+  return disc < 0 ? null : (e.kick + Math.sqrt(disc)) / JUMP_G;
+}
+// height over the road after tau seconds in the air off edge e
+const arcY = (e, tau) => e.h + e.kick * tau - (JUMP_G / 2) * tau * tau;
+
+// Place a car carrier (driving just like `v`) so that flying off the kicker of `v` (a vehicle met on
+// beat v.b) lands us on its deck. Returns its meeting beat, or null if it can't be done there (not
+// enough speed to reach the deck with room between the two).
+function chainBeat(map, v) {
+  const e = kickEdge(v.type);
+  const tsL = e && editTimeAtU(map, v, e.u);
+  if (!e || tsL === null) return null;
+  const deck = PROFILE.carrier[1].h0;
+  const tau = airTime(e, deck);
+  if (tau === null) return null;
+  const [, DL] = atEdit(map, tsL);
+  const [, DLand] = atEdit(map, tsL + tau);
+  const front = vehicleS(v, tsL, DL) + v.L;
+  for (const uT of CHAIN_LAND) {
+    // the later it is met, the further ahead it is: bisect its meeting beat
+    let a = v.b;
+    let b = v.b + 24;
+    for (let k = 0; k < 40; k++) {
+      const m = (a + b) / 2;
+      const w = motion(map, m, 0, v);
+      if (DLand - vehicleS(w, tsL + tau, DLand) > uT) a = m;
+      else b = m;
+    }
+    const b2 = (a + b) / 2;
+    const w = motion(map, b2, 0, v);
+    if (vehicleS(w, tsL, DL) - front >= CHAIN_GAP) return b2;
+  }
+  return null;
+}
+
+// Records over the jumps (BassRoll.addAir): along the arc off each kicker, as if we take it in its
+// lane, and over the car carriers' decks (we ride them). [{ s (road distance), x, y (record height) }]
+const REC_Y = 0.95; // a record's height over what we drive on (as on the road)
+const ARC_STEP = 7; // m between records along an arc
+export function jumpRecords(map, V) {
+  const out = [];
+  const deck = PROFILE.carrier[1].h0;
+  for (const v of V) {
+    const x = laneX(v.lane0);
+    if (v.type === 'carrier') {
+      // the deck: from where we come down on it (a chained one) or from the top of its ramp
+      const from = v.chainLand !== undefined ? v.chainLand + 1.5 : 7;
+      for (let u = from; u <= 15.5; u += 3.5) {
+        const ts = editTimeAtU(map, v, u);
+        if (ts !== null) out.push({ s: atEdit(map, ts)[1], x, y: deck + REC_Y });
+      }
+    }
+    const e = kickEdge(v.type);
+    const tsL = e && editTimeAtU(map, v, e.u);
+    if (!e || tsL === null) continue;
+    // down to the road, or to the deck of the carrier chained to this one
+    const T = airTime(e, v.next ? deck : 0);
+    const [, DL] = atEdit(map, tsL);
+    let last = DL - ARC_STEP / 2; // the first one a little way off the edge
+    for (let tau = 0.02; tau < T - 0.1; tau += 0.01) {
+      const [, D] = atEdit(map, tsL + tau);
+      if (D - last < ARC_STEP) continue;
+      last = D;
+      out.push({ s: D, x, y: arcY(e, tau) + REC_Y });
+    }
+  }
+  return out;
+}
+
 // Each vehicle gets a precomputed list of lane changes. Rules:
 //   - nothing changes lane in the last MIN_LEAD beats before we reach it (no cutting in front of us)
 //   - the lane it ends up in when we reach it must be off the bass line; moves that would end there
 //     are dropped (the car simply stays where it was)
 //   - `avoid(lane, beat)` keeps more lanes clear the same way (the helicopter's beam in its show)
-export function buildVehicles(map, roll, avoid = () => false) {
+//   - `clear`: [{ lane, b0, b1 }]: nothing met between those beats is in that lane at any point (the
+//     middle lane in the dolly zoom, the pink car's lane while she drives off ahead)
+export function buildVehicles(map, roll, avoid = () => false, clear = []) {
   const V = [];
   const free = (lane, beat) => lane >= 0 && lane < LANES && !roll.busy(lane, beat) && !avoid(lane, beat);
   const danceOn = (bar) => DANCE_SECTIONS.has(map.sectionAtBeat(bar * 4).id);
@@ -126,24 +256,17 @@ export function buildVehicles(map, roll, avoid = () => false) {
     if (!free(lane, o.b)) return;
     if (map.inCut(o.b)) return; // short edit: we never reach it
 
-    const tb = map.timeAtBeat(o.b);
     const T = TYPES[o.type || 'car'];
-    const vSelf = selfSpeed(map, tb, T.self ?? SELF_SPEED);
-    const vUs = map.speedAt(tb);
     const flash = o.kind === 'move' ? moves.map((m) => m.beat) : [o.b];
     V.push({
       ...o,
       ...T,
-      tb,
-      tbs: map.st(tb),
-      vSelf,
-      dMeet: map.distanceAt(tb),
-      fAfter: vUs > 0.1 ? Math.min(0.92, vSelf / vUs) : 0,
+      ...motion(map, o.b, o.self ?? T.self ?? SELF_SPEED, o.like),
       lane0: o.lane,
       moves: moves.map((m) => ({ t: map.timeAtBeat(m.beat), from: m.from, to: m.to })),
       notes: (flash.length ? flash : [o.b]).map((x) => map.timeAtBeat(x)),
-      sMeet: map.distanceAt(tb) + CAR_HALF_L, // our front reaches its rear on the meeting beat
     });
+    return V[V.length - 1];
   };
   const rnd = (bar, k) => hash(bar, 300 + k);
   const pickLane = (bar, k, lo = 0, hi = LANES - 1) => lo + Math.floor(rnd(bar, k) * (hi - lo + 1));
@@ -183,7 +306,9 @@ export function buildVehicles(map, roll, avoid = () => false) {
     for (let bar = fromBar, k = 0; bar < toBar; bar += every, k++) P[cycle[k % cycle.length]](bar * 4, bar);
   };
   plan(20, 32, 2, ['zigzag', 'single', 'pair']); // groove: light warm-up, no bass yet
+  plan(21, 32, 2, ['single']); // (and a lone car in between)
   plan(32, 48, 2, ['changer', 'convoy', 'pair', 'zigzag']); // drop 1: room to breathe and follow the bass
+  plan(35, 48, 4, ['single']);
   // break (the bridge): calm cars up the hump (a pattern per bar plus a lone car on beat 3, still
   // lighter than the drops), none while the pink car is with us (bars 53-61), then a few more on
   // the way down
@@ -194,7 +319,9 @@ export function buildVehicles(map, roll, avoid = () => false) {
   // a row on the downbeat + a swerver), and the beam's lanes are kept clear (avoid), so we can stay
   // in the spotlight without weaving through cars
   plan(64, 88, 1, ['row', 'changer', 'single', 'pair', 'single', 'changer']);
+  for (let bar = 65; bar < 88; bar += 2) P.single(bar * 4 + 2, bar + 60); // now and then a lone car on beat 3
   plan(97, 105, 2, ['single', 'changer', 'pair', 'single']); // outro: slower, until we head for the lot
+  plan(98, 104, 2, ['single']);
   for (let bar = 88; bar < 96; bar++) {
     P.row(bar * 4, bar);
     P.changer(bar * 4 - 2, bar + 11); // swerves on beat 3 of the previous bar, met on beat 2
@@ -205,26 +332,43 @@ export function buildVehicles(map, roll, avoid = () => false) {
   // or come down from the jump)
   const specials = [];
   const PREF = [1, 3, 0, 4, 2, 3, 1, 4, 0, 2];
-  SPECIALS.forEach(([b, type], i) => {
+  SPECIALS.forEach(([b, type, then], i) => {
+    if (map.inCut(b)) return;
+    // a chain: both at the same share of our speed; where the second one goes doesn't depend on the lane
+    const self = then ? CHAIN_SELF : undefined;
+    const lead = then ? { b, type, L: TYPES[type].L, ...motion(map, b, self) } : null;
+    const b2 = then ? chainBeat(map, lead) : null;
     const start = PREF[i % PREF.length];
     for (let k = 0; k < LANES; k++) {
       const lane = (start + (k % 2 ? -1 : 1) * Math.ceil(k / 2) + LANES) % LANES;
       if (roll.busy(lane, b, 1, 1) || avoid(lane, b)) continue;
-      const n = V.length;
-      add({ b, lane, kind: type === 'party' ? 'show' : 'ramp', type });
-      if (V.length > n) specials.push(V[n]);
+      if (b2 !== null && (roll.busy(lane, b2, 1, 1) || avoid(lane, b2))) continue;
+      const v = add({ b, lane, kind: type === 'party' ? 'show' : 'ramp', type, self });
+      if (!v) continue;
+      specials.push(v);
+      if (b2 !== null) {
+        const w = add({ b: b2, lane, kind: 'ramp', type: then, like: lead });
+        if (w) {
+          v.next = w;
+          specials.push(w);
+          // where we come down on it (the records over its deck start there)
+          const e = kickEdge(type);
+          w.chainLand = uAt(map, w, editTimeAtU(map, v, e.u) + airTime(e, PROFILE.carrier[1].h0));
+        }
+      }
       break;
     }
   });
   const lanesOf = (v) => [v.lane0, ...v.moves.map((m) => m.to)];
   const out = V.filter(
     (v) =>
-      SPECIAL[v.type] ||
-      !specials.some((sp) => {
-        const db = v.b - sp.b;
-        const [lo, hi] = sp.type === 'party' ? [-1.5, 1.5] : [-1.5, 6];
-        return db >= lo && db <= hi && lanesOf(v).includes(sp.lane0);
-      }),
+      !clear.some((c) => v.b >= c.b0 && v.b <= c.b1 && lanesOf(v).includes(c.lane)) &&
+      (SPECIAL[v.type] ||
+        !specials.some((sp) => {
+          const db = v.b - sp.b;
+          const [lo, hi] = sp.type === 'party' ? [-1.5, 1.5] : [-1.5, 6];
+          return db >= lo && db <= hi && lanesOf(v).includes(sp.lane0);
+        })),
   );
   out.sort((a, b) => a.tb - b.tb);
   return dropClashes(map, out);
@@ -285,9 +429,9 @@ function dropClashes(map, V) {
 }
 
 export class Traffic {
-  constructor(scene, map, mats, roll, avoid) {
+  constructor(scene, map, mats, roll, avoid, clear) {
     this.map = map;
-    this.vehicles = buildVehicles(map, roll, avoid);
+    this.vehicles = buildVehicles(map, roll, avoid, clear);
     this.state = new Uint8Array(this.vehicles.length); // 0 ahead, 1 passed, 2 hit
     this.tEvent = new Float32Array(this.vehicles.length);
     this._lastT = -1;
@@ -520,11 +664,17 @@ export class Traffic {
       if (uF >= 0 && uB <= v.L) {
         // ride on top: ramps from below, any top surface from above (a little beyond the crash
         // width, so sliding off the side is a fall, not a crash)
+        // ride: the height it puts us at this frame (playerY is still last frame's: going up a ramp
+        // fast it lagged behind the ramp, and the deck at its top counted as a crash)
+        let ride = playerY;
         if (dx < reachX + 0.05 && uC >= 0 && uC <= v.L) {
           const sf = surfaceAt(v, uC);
-          if (playerY >= sf.h - (sf.ramp ? sf.tol : 0.3) && sf.h >= ground) {
-            ground = sf.h;
-            kick = sf.kick;
+          if (playerY >= sf.h - (sf.ramp ? sf.tol : 0.3)) {
+            ride = Math.max(ride, sf.h);
+            if (sf.h >= ground) {
+              ground = sf.h;
+              kick = sf.kick;
+            }
           }
         }
         // crash: any part of us below its surface by more than its tolerance
@@ -532,7 +682,7 @@ export class Traffic {
           for (const u of [uB, uC, uF]) {
             const sf = surfaceAt(v, Math.min(v.L, Math.max(0, u)));
             if (sf.ramp && u !== uC) continue; // a ramp only counts under our centre: we drive up it
-            if (playerY < sf.h - sf.tol) {
+            if (ride < sf.h - sf.tol) {
               this.state[i] = 2;
               this.tEvent[i] = t;
               hits++;

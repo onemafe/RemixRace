@@ -74,6 +74,11 @@ function biomeColors(id) {
 const MOON = { az0: -0.16, el0: 0.2, az1: 0.5, el1: -0.07, b1: 400 }; // drifts right and sets
 const SUN = { az: -0.3, el0: -0.12, el1: 0.13, b0: 320, b1: 511 }; // rises over the sea (left)
 const R = 780;
+// the sky's key hands over from the moon (set by then) to the sun as the sun nears the horizon: a
+// crossfade over these sun elevations (rad), not a switch (the clouds flared up with sunlight at once
+// as we left the city, and the glints on the water jumped across)
+const HANDOVER = [-0.06, 0.03];
+const GLINT_SUN = new THREE.Color(0xffd9a0);
 
 const tmp = {};
 const tmpW = {};
@@ -92,6 +97,8 @@ export class Atmosphere {
     this._lastD = 0;
     this.sunDir = new THREE.Vector3();
     this.moonDir = new THREE.Vector3();
+    this.keyDir = new THREE.Vector3();
+    this.sunKey = 0; // 0 the moon is the sky's key .. 1 the sun is (HANDOVER)
     this.mist = 0;
   }
 
@@ -195,7 +202,8 @@ export class Atmosphere {
     // light (render/Shadows.js) and the clouds read it
     w.keyLight.color.copy(tmp.key);
     w.keyLight.intensity = s.keyI;
-    const keyDir = sel > -0.02 ? this.sunDir : this.moonDir;
+    const sunKey = (this.sunKey = THREE.MathUtils.smoothstep(sel, HANDOVER[0], HANDOVER[1]));
+    const keyDir = this.keyDir.copy(this.moonDir).lerp(this.sunDir, sunKey).normalize();
     w.keyLight.position.copy(keyDir).multiplyScalar(100);
     w.stars.material.opacity = s.stars;
     // far skyline sits in the haze: dark at night, soft silhouettes at dawn
@@ -203,9 +211,8 @@ export class Atmosphere {
 
     // glints on the water follow whichever light is up
     const gu = w.ground.mat.uniforms;
-    gu.uMoonAz.value = sel > 0 ? SUN.az : maz;
-    if (sel > 0) gu.uGlint.value.set(0xffd9a0);
-    else gu.uGlint.value.copy(ch.glint);
+    gu.uMoonAz.value = THREE.MathUtils.lerp(maz, SUN.az, sunKey);
+    gu.uGlint.value.copy(ch.glint).lerp(GLINT_SUN, sunKey);
     gu.uSkyMid.value.copy(tmp.mid);
     gu.uSkyHor.value.copy(tmp.hor);
     gu.uSkyTop.value.copy(tmp.top);

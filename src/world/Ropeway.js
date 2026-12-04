@@ -1,4 +1,5 @@
-// A gondola ropeway across the serpentine (we pass under it on bar 22): it comes up out of the valley
+// A gondola ropeway across the serpentine (we pass under it on bar 28, a while after the board of
+// "В отражении фар твои ногти блестят" and before the tunnel): it comes up out of the valley
 // on the right, crosses high over the road and climbs to a top station on a peak on the left.
 //   two haul ropes (one up, one down), two lattice pylons with red aviation lamps, two lit stations
 //   cabins : a dozen per rope, moving at a steady pace (a function of song time, so seeking just
@@ -13,9 +14,11 @@ import { mountainGeometry } from './Mountains.js';
 import { AHEAD } from './road.js';
 
 const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
-// the song beat we pass under the ropes (bar 22, the serpentine). The paraglider over the valley
-// (Vignettes, beat 98, at rope height) only shows up ~100 m further on and flies on ahead, so they never meet
-const CROSS_BEAT = 88;
+// the song beat we pass under the ropes (bar 28, the serpentine): ~8 beats after we drive under the
+// board of "В отражении фар твои ногти блестят" (Billboards: 70% into the line, beat ~104) and 8
+// before the tunnel (120). The paraglider over the valley (Vignettes) is passed at beat 98, well
+// before the ropes, so they never meet
+const CROSS_BEAT = 112;
 // rope profile across the road (x, y): top station, left pylon, right pylon (down in the valley), valley station
 const PTS = [
   [-212, 84],

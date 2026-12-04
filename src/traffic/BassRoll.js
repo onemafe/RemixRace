@@ -5,6 +5,9 @@
 //   - the bass of that note hits a little harder (bass layer briefly above its original level),
 //   - consecutive catches grow the long-exposure light trails behind the car (streak).
 // Traffic is generated so that it never sits on the bass line (see busy()).
+// Jumps carry records too (addAir, from Traffic.js jumpRecords): a line of them along the arc off each
+// kicker and over the car carriers' decks, caught at the height we fly / ride at. Missing one of those
+// doesn't cut the streak (you only get them if you take the jump).
 import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
 import { glowMat } from '../world/Factories.js';
@@ -22,6 +25,8 @@ const SPACING = 7; // metres between records on a long note
 const MAX = 140;
 const FLY = 0.25; // seconds of the pick-up animation
 const CATCH_X = 1.7; // lateral reach (m)
+const CATCH_Y = 1.1; // vertical reach for the records in the air (m)
+const REC_Y = 0.95; // a record's height over what we drive on
 const CAR_HALF_L = 2.2;
 const BOOST = 0.22; // bass layer boost on a catch
 const RINGS = 10;
@@ -112,6 +117,15 @@ export class BassRoll {
     return 1 + BOOST * Math.exp(-Math.max(0, t - this._lastCatch) * 5);
   }
 
+  // records over the jumps: [{ s, x, y (record height) }]
+  addAir(list) {
+    for (const a of list) this.items.push({ s: a.s, lane: -1, x: a.x, y: a.y });
+    this.items.sort((a, b) => a.s - b.s);
+    this.state = new Uint8Array(this.items.length);
+    this.tCaught = new Float32Array(this.items.length);
+    this._lastT = -1; // (resync on the next update)
+  }
+
   _resync(D) {
     this.items.forEach((it, i) => {
       this.state[i] = it.s < D - CAR_HALF_L ? 2 : 0;
@@ -139,8 +153,10 @@ export class BassRoll {
       if (rel > AHEAD) break;
 
       // catch / miss
+      const air = it.y !== undefined;
       if (this.state[i] === 0) {
-        if (Math.abs(rel) < CAR_HALF_L && Math.abs(playerX - it.x) < CATCH_X && playerY < 2.2) {
+        const reachY = air ? Math.abs(playerY + REC_Y - it.y) < CATCH_Y : playerY < 2.2;
+        if (Math.abs(rel) < CAR_HALF_L && Math.abs(playerX - it.x) < CATCH_X && reachY) {
           this.state[i] = 1;
           this.tCaught[i] = t;
           this._lastCatch = t;
@@ -148,14 +164,14 @@ export class BassRoll {
           this._spawnRing(it.s, playerX, t);
         } else if (rel < -CAR_HALF_L) {
           this.state[i] = 2;
-          this.streak = Math.max(0, this.streak - 0.2);
+          if (!air) this.streak = Math.max(0, this.streak - 0.2);
         }
       }
 
       // draw
       const st = this.state[i];
       let x = it.x;
-      let y = 0.95 + bob;
+      let y = (air ? it.y : REC_Y) + bob;
       let z = -rel;
       let sc = 1;
       let glow = 1;

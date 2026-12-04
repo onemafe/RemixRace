@@ -8,7 +8,7 @@
 //   halves light up (hold a half to steer; the half being held glows brighter), on computers a strip
 //   with the keys appears in the upper part of the screen.
 import { KICK_IN } from '../core/TrackMap.js';
-import { END_CARD } from '../camera/CameraRig.js';
+import { END_CARD, introBarsVh } from '../camera/CameraRig.js';
 
 const ss = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -41,12 +41,12 @@ export class Cinema {
 
     // letterbox height (vh): on through the intro, squeeze before the kick, snap open on it,
     // back for the outro
-    let lb = 11;
-    lb += 3 * ss(KICK_IN - 8, KICK_IN - 0.2, beat); // tension
+    // (the intro's height, squeeze and phone depth: camera/CameraRig.js, whose camera keeps our car
+    // above the bottom bar)
+    let lb = introBarsVh(beat, this.phone);
     lb *= 1 - ss(KICK_IN, KICK_IN + 1.5, beat);
     const S = (b) => this.map.S(b); // short edit: the outro ramp is squeezed, not cut
-    if (this.phone) lb *= 1.6; // 11 vh reads as a thin line on a phone
-    else lb = Math.max(lb, 11 * ss(S(400), S(430), S(beat)));
+    if (!this.phone) lb = Math.max(lb, 11 * ss(S(400), S(430), S(beat)));
 
     // flash on the first kick
     const fl = beat >= KICK_IN ? Math.exp(-(beat - KICK_IN) * 2.2) * 0.75 : 0;

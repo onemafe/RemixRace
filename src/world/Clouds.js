@@ -162,6 +162,8 @@ export class Clouds {
     this._v = new THREE.Vector3();
     this._p = new THREE.Vector3();
     this._c = new THREE.Color();
+    this._moonCol = new THREE.Color(0xb8c8ff);
+    this._sunCol = new THREE.Color(0xffc890);
   }
 
   // the lighthouse signal (CoastLife): { cx, cz, fx, fz, rx, rz, i, col, mix, tex0, tex1 }; i = 0 hides it
@@ -199,11 +201,14 @@ export class Clouds {
     cloudUniforms.uCloudCover.value = cover + 0.42 * THREE.MathUtils.smoothstep(rainLevel(beat), 0.35, 0.9);
 
     const day = atmo.sunUp ?? 0;
-    const sunIsKey = atmo.sunDir.y > -0.02;
-    u.uKeyDir.value.copy(sunIsKey ? atmo.sunDir : atmo.moonDir);
-    // moon: cool and faint; sun: warm, grows as it rises
-    u.uKeyCol.value.set(sunIsKey ? 0xffc890 : 0xb8c8ff);
-    u.uKeyAmt.value = sunIsKey ? 0.25 + 1.6 * day : 0.22 * Math.max(0, Math.min(1, (atmo.moonDir.y + 0.04) / 0.1));
+    // the key: the moon, then the sun, crossfaded (Atmosphere: sunKey) so the deck doesn't flare up at
+    // once. Moon: cool and faint, gone as it sets; sun: warm, from nothing at the horizon, growing as it rises
+    const sk = atmo.sunKey ?? 0;
+    u.uKeyDir.value.copy(atmo.keyDir);
+    u.uKeyCol.value.copy(this._moonCol).lerp(this._sunCol, sk);
+    const moonAmt = 0.22 * THREE.MathUtils.clamp((atmo.moonDir.y + 0.04) / 0.1, 0, 1);
+    const sunAmt = (0.25 + 1.6 * day) * THREE.MathUtils.smoothstep(atmo.sunDir.y, -0.04, 0.08);
+    u.uKeyAmt.value = THREE.MathUtils.lerp(moonAmt, sunAmt, sk);
     const top = sky.top.value;
     const mid = sky.mid.value;
     const hor = sky.horizon.value;

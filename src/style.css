@@ -123,7 +123,8 @@ body.warm #cinema .steer-hint.r { background: linear-gradient(to left, rgba(240,
   background: rgba(10, 12, 30, 0.85); border-top: 2px solid #ff4fa3;
   font-size: clamp(10px, 1.05vw, 17px); font-weight: 700; line-height: 1.7em; white-space: nowrap;
 }
-#news .news-run { display: inline-block; padding-left: 100%; animation: news-run 28s linear infinite; }
+/* (scrolled from fx/NewsCam.js: it runs on while the inset is away) */
+#news .news-run { display: inline-block; padding-left: 100%; will-change: transform; }
 /* phones held sideways: a corner window, smaller (the road needs the rest) */
 @media (pointer: coarse) {
   #news { top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); width: clamp(200px, 40vw, 420px); }
@@ -134,7 +135,6 @@ body.warm #cinema .steer-hint.r { background: linear-gradient(to left, rgba(240,
   #news { top: calc(env(safe-area-inset-top) + 8px); left: 8px; right: 8px; width: auto; }
   #news .news-live, #news .news-bug, #news .news-ticker { font-size: 11px; }
 }
-@keyframes news-run { to { transform: translateX(-100%); } }
 
 /* warm light theme (theme.js, dev only): the title and the beat flash follow the sodium palette */
 #cinema .flash, #cinema .title { transition: background 0.8s, text-shadow 0.8s; }

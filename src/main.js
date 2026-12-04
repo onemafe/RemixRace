@@ -11,7 +11,7 @@ import { World } from './world/World.js';
 import { makePlayerCar, makeShadowMaterial, neon } from './world/Factories.js';
 import { CameraRig } from './camera/CameraRig.js';
 import { Cinema } from './fx/Cinema.js';
-import { Traffic } from './traffic/Traffic.js';
+import { Traffic, jumpRecords } from './traffic/Traffic.js';
 import { BassRoll } from './traffic/BassRoll.js';
 import { LightTrails } from './fx/LightTrails.js';
 import { createGradePass } from './render/GradePass.js';
@@ -20,7 +20,7 @@ import { elev, skyFogUniforms } from './render/bend.js';
 import { Shadows } from './render/Shadows.js';
 import { Spray, Fireworks, Exhaust } from './fx/Particles.js';
 import { Lightning } from './fx/Lightning.js';
-import { PinkCompanion } from './traffic/PinkCompanion.js';
+import { PinkCompanion, CLEAR as PINK_CLEAR } from './traffic/PinkCompanion.js';
 import { HeliChase } from './traffic/HeliChase.js';
 import { NewsCam } from './fx/NewsCam.js';
 import { RainStreaks, rainLevel, wiperAngle, setRainEdit } from './fx/Rain.js';
@@ -104,8 +104,10 @@ let debug = null;
 
 const bassRoll = new BassRoll(scene, map);
 const heli = new HeliChase(scene, map);
-// traffic keeps clear of the bass line and, in the helicopter's show, of its beam
-const traffic = new Traffic(scene, map, world.mats, bassRoll, (lane, b) => heli.beamBusy(lane, b));
+// traffic keeps clear of the bass line and, in the helicopter's show, of its beam; of the pink car's
+// lane while she drives off ahead and of the middle lane in the dolly zoom
+const traffic = new Traffic(scene, map, world.mats, bassRoll, (lane, b) => heli.beamBusy(lane, b), PINK_CLEAR);
+bassRoll.addAir(jumpRecords(map, traffic.vehicles)); // records over the jumps
 const trails = new LightTrails(scene);
 const rain = new RainStreaks(scene);
 const _wq = new THREE.Quaternion();

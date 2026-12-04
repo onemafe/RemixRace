@@ -3,7 +3,8 @@
 // top-right corner with a LIVE badge, our on-air clock, the channel's bug and a ticker running the
 // song's lyrics (src/data/lyrics.txt; plain lines or LRC with timestamps); on an upright phone it spans
 // the top of the screen (style.css). It rolls in when we catch
-// the beam and cuts away when we lose it.
+// the beam and cuts away when we lose it. The ticker runs on all the time, shown or not (like a real
+// channel's), so each time the inset comes back it is further along, not at its first word.
 // Cost control: the feed is rendered into a small render target only every few frames (TV-like
 // judder is fine) without post-processing, shadow-map updates or the rain around the main camera,
 // then drawn each frame as one textured quad. ?news=0 turns it off (to compare frame rates).
@@ -100,22 +101,19 @@ export class NewsCam {
     this._line = -2;
   }
 
+  // a new text scrolls in from its start, at a steady reading speed
   _setRun(text) {
     this.run.innerHTML = esc(text);
     this._runS = Math.max(6, text.length / CHARS_PER_S);
-    this._restartRun();
-  }
-
-  // the scroll from its start, at a steady reading speed
-  _restartRun() {
-    this.run.style.animation = 'none';
-    void this.run.offsetWidth;
-    this.run.style.animation = `news-run ${this._runS.toFixed(1)}s linear infinite`;
+    this._runT = 0;
   }
 
   // k: 0..1 on air (in the spotlight); airTime: seconds on air; carX: our car; heli: its world position
   update(dt, t, k, carX, heli, airTime = 0) {
     if (!this.on) return;
+    // the ticker's clock: the game's own (main.js calls this only while the game runs: it stands still
+    // on pause), not reset when the inset goes away
+    this._runT = (this._runT ?? 0) + dt;
     const sec = Math.floor(airTime);
     if (sec !== this._sec) {
       this._sec = sec;
@@ -136,11 +134,10 @@ export class NewsCam {
     this.k += (target - this.k) * (1 - Math.exp(-9 * dt)); // quick roll in / cut away
     if (Math.abs(this.k - target) < 0.005) this.k = target;
     const shown = this.k > 0.02;
-    // every time the inset comes back the ticker starts over from its first word (left alone, WebKit
-    // kept the scroll where it stopped when the inset went away)
     this.el.classList.toggle('on', shown);
-    if (shown && !this._shown) this._restartRun(); // (once displayed: on a hidden element it may not take)
-    this._shown = shown;
+    // the scroll: across the whole bar and on round, at its own pace (style.css: padding-left 100%,
+    // so -100% of its own width has it come in from the right edge and leave past the left one)
+    if (shown) this.run.style.transform = `translateX(${(-100 * ((this._runT / this._runS) % 1)).toFixed(2)}%)`;
     this.el.style.opacity = Math.min(1, this.k * 3).toFixed(3);
     this.mat.uniforms.uOpen.value = this.k;
     this.mat.uniforms.uTime.value = t % 100;

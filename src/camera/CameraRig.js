@@ -46,6 +46,19 @@ function dollyAt(beat) {
   const v0 = (2 * DOLLY_BACK) / (DOLLY[1] - DOLLY[0]);
   return 2 * s ** 3 - 3 * s * s + 1 + (s ** 3 - 2 * s * s + s) * v0;
 }
+// The intro's letterbox (fx/Cinema.js draws it), in vh, before it snaps open on the kick: on through
+// the intro, squeezing in over the last two bars; deeper on phones (11 vh reads as a thin line there).
+export function introBarsVh(beat, phone) {
+  return (11 + 3 * ss(KICK_IN - 8, KICK_IN - 0.2, beat)) * (phone ? 1.6 : 1);
+}
+// Under deep bars (phones, upright) the chase pose has the car low enough for the bottom bar to cover
+// it: the picture is lifted (a lens shift: the view itself doesn't change) so the car stays just
+// above the bar, and after the kick, once the bars are gone, it glides back down over LIFT_OUT beats.
+const LIFT_OUT = 6;
+const LIFT_MARGIN = 0.05; // NDC: room between the car and the bar
+const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const _ndc = new THREE.Vector3();
+
 // the end lot: the pink car is parked one stall (3.6 m) to our right. While we pull into our stall the
 // camera eases over to the right, so the shot ends centred on the two cars side by side.
 const PAIR_SHIFT = 1.8; // m: halfway to her stall
@@ -220,7 +233,25 @@ export class CameraRig {
     cam.position.copy(this._pos);
     cam.lookAt(this._look);
     cam.fov = this._finalFov(fov, n);
-    cam.updateProjectionMatrix();
+    cam.clearViewOffset(); // (also updates the projection)
+    this._liftOverBars(beat);
+  }
+
+  // intro: lift the picture so the car clears the bottom letterbox bar (see introBarsVh)
+  _liftOverBars(beat) {
+    const out = 1 - ss(KICK_IN, KICK_IN + LIFT_OUT, beat);
+    if (out <= 0) return;
+    const cam = this.camera;
+    const p = this.player;
+    cam.updateMatrixWorld();
+    // the car's lowest visible point: the rear wheels from behind, the front ones in the 3/4 opening
+    let low = 1;
+    for (const z of [2.2, -2.2]) low = Math.min(low, _ndc.set(p.x, 0, z).project(cam).y);
+    const edge = -1 + (2 * introBarsVh(beat, PHONE)) / 100;
+    const lift = Math.max(0, edge + LIFT_MARGIN - low) * out;
+    if (lift < 1e-4) return;
+    // the view window moves down by lift/2 of its height: the picture moves up by lift (NDC)
+    cam.setViewOffset(cam.aspect, 1, 0, lift / 2, cam.aspect, 1);
   }
 
   // the lens of a shot, widened for an upright screen

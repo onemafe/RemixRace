@@ -1,11 +1,14 @@
-// The pink car in the break. In normal play (chase camera) she comes up from behind in the next lane,
-// overtakes a little and settles alongside; only then the camera cuts into the orbit shot (SHOT).
-// She keeps one lane beside us (moving away when we steer towards her, so we "dance"), blinks her
-// headlights on the guitar notes, and after the shot speeds off up the bridge. Purely visual (no
-// collisions). Everything is a function of song position.
+// The pink car in the break. Her scene is a cutscene from the moment she appears (APPEAR): the player
+// loses the controls, our car glides into the middle lane (player/Player.js), and she comes up from
+// just behind the camera in the lane to our right, overtakes a little and settles alongside; then the
+// camera cuts into the orbit shot (SHOT). She blinks her headlights on the guitar notes, and after the
+// shot drives off ahead, slowly at first: she's still in the frame through the dolly zoom into drop 2
+// (camera/CameraRig.js), then gone with the drop. Purely visual (no collisions): traffic keeps out of
+// her lane while she's ahead of us, and out of the middle lane in the dolly zoom (CLEAR). Everything
+// is a function of song position.
 import * as THREE from 'three';
 import { loadModel, makeShadowMaterial } from '../world/Factories.js';
-import { LANE_W, ROAD_HALF } from '../world/road.js';
+import { LANE_W, ROAD_HALF, laneX } from '../world/road.js';
 import { wiperAngle } from '../fx/Rain.js';
 
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
@@ -20,6 +23,14 @@ const R = 0.35;
 export const SHOT = [222, 240];
 export const ORBIT = [222, 236]; // the camera's swing; after it, a slow drift to the end of the shot
 export const APPEAR = 212; // beat she enters from behind the camera (the break's calm traffic is gone by then)
+const ENTER = 7; // beats she takes to come up from behind the camera and overtake us a little
+const LANE = 3; // hers, the one right of the middle (ours in the scene); she parks on our right in the end too
+// traffic kept out: the middle lane through the dolly zoom (beats 248-256: we watch the zoom, not the
+// road), her lane while she drives off ahead of us (Traffic.js buildVehicles)
+export const CLEAR = [
+  { lane: 2, b0: 240, b1: 259 },
+  { lane: LANE, b0: 240, b1: 276 },
+];
 // the wink, on the guitar note at 233.0, when the orbit has swung round to a front three-quarter view
 // (earlier the camera sees her side-on)
 const WINK = 232.95; // beat the lamp starts to sink
@@ -27,8 +38,11 @@ const WINK_DOWN = 1.0; // beats to close (~0.5 s, a real pop-up motor's pace)
 const WINK_HOLD = 0.4; // beats shut
 const WINK_UP = 1.1; // beats to rise again
 const FLASHES = [236.55, 237.56]; // the headlight flashes after the wink (guitar notes)
-// beats she takes to speed off after the shot (600 m ahead, out of sight, by the end of it)
-const LEAVE = 13;
+// beats she's in sight after the shot: off ahead slowly (~30 m ahead as the dolly zoom starts at 248,
+// ~115 m on the drop at 256), then away fast; gone ~190 m ahead, in the haze, as the drop's camera
+// move settles
+const LEAVE = 19;
+const leadAt = (u) => 0.45 * u * u + 12 * Math.max(0, u - 16) ** 2; // m ahead of where the shot left her, u beats after it
 
 // A pop-up motor: it spins up quickly, runs at a steady pace and stops hard on its end stop, so the
 // travel is a trapezoid in speed (ramps of RAMP at each end), not a soft ease.
@@ -107,14 +121,16 @@ export class PinkCompanion {
   }
 
   // z offset (world z; negative = ahead of us) as a function of beat:
-  //   APPEAR..: comes up from 40 m behind (out of shot), overtakes to ~5 m ahead
+  //   APPEAR..: from just behind the camera (in sight within a beat) she overtakes to ~5 m ahead,
+  //             fast at first, then easing off
   //   ..SHOT  : drops back alongside, so the cut finds her right beside us
-  //   SHOT    : slow drift forward during the orbit, then she accelerates away and is gone
+  //   SHOT    : slow drift forward during the orbit, then off ahead (leadAt)
   zAt(beat) {
     const [a, b] = SHOT;
-    let z = 40 - 45 * ss(APPEAR, a - 2.5, beat) + 3.5 * ss(a - 3, a, beat);
+    const k = THREE.MathUtils.clamp((beat - APPEAR) / ENTER, 0, 1);
+    let z = 14 - 19 * (1 - (1 - k) ** 2) + 3.5 * ss(a - 3, a, beat);
     z -= 2.5 * ss(a, b, beat);
-    z -= 600 * ss(b, b + LEAVE, beat) ** 2;
+    z -= leadAt(Math.max(0, beat - b));
     return z;
   }
 
@@ -137,21 +153,18 @@ export class PinkCompanion {
       this._wasVis = false;
       return;
     }
-    // one lane beside us, on the side with room (chosen when she appears, then kept)
+    // a lane right of us: while we still glide into the middle lane (the scene's start) she keeps a
+    // lane's width off our side, then holds her own lane, also after the shot (we steer again)
+    this.side = 1;
+    const lim = ROAD_HALF - 1.2;
+    const own = laneX(LANE);
+    const target = beat < SHOT[0] ? THREE.MathUtils.clamp(Math.max(own, playerX + LANE_W), -lim, lim) : own;
     if (!this._wasVis) {
-      this.side = playerX > 0 ? -1 : 1;
-      this.x = THREE.MathUtils.clamp(playerX + this.side * LANE_W, -(ROAD_HALF - 1.2), ROAD_HALF - 1.2);
+      this.x = target;
       this.vx = 0;
     }
     this._wasVis = true;
     const z = this.zAt(beat);
-    const lim = ROAD_HALF - 1.2;
-    let target = THREE.MathUtils.clamp(playerX + this.side * LANE_W, -lim, lim);
-    // while she's still behind us and we've moved to the road edge on her side, she takes the other side
-    if (z > 6 && Math.abs(target - playerX) < LANE_W * 0.7) {
-      this.side = -this.side;
-      target = THREE.MathUtils.clamp(playerX + this.side * LANE_W, -lim, lim);
-    }
     if (dt > 0) {
       const k = 40;
       const a = k * (target - this.x) - 2 * Math.sqrt(k) * this.vx;

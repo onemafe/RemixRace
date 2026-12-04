@@ -28,6 +28,9 @@ export const SPECIAL = {
 // Height profile segments: h0 -> h1 over [u0, u1]. ramp: drive up it from below (forgiving), kick:
 // vertical launch speed (m/s) when we leave its top edge, tol: how far below the surface we may be
 // before touching it counts as a crash.
+// gravity in our jumps (m/s^2: a bit more than real, so jumps land with the music; player/Player.js)
+export const JUMP_G = 26;
+
 export const PROFILE = {
   carrier: [
     { u0: 0, u1: 5, h0: 0.2, h1: 2.8, ramp: true, tol: 1.3 },

@@ -2,7 +2,8 @@
 //   cliff train : the night train from the bridge (BridgeLife makeTrain / makeViaduct) on a tall
 //                 viaduct across the valley, overtaking us up the serpentine
 //   paraglider  : over the valley on the serpentine, and again over the sea along the coast; LED
-//                 leading edge, lazy S-turns, we pass beside it
+//                 leading edge, lazy S-turns, coming down as we close in: we pass close beside it,
+//                 just off the road and not much higher than a lamp post
 //   dolphins    : a pod keeping pace with us, jumping in turn on the beats (coast, then under the
 //                 bridge), with splashes on take-off and landing. Where the bridge starts (deck still
 //                 low over the water on both sides) they leap right across the road ahead of us, one
@@ -29,11 +30,15 @@ const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const CLIFF_TRAIN = [78, 106]; // overtakes us over these beats
 const TRAIN_X = 30; // viaduct across the valley, right of the road (was 54 m: too far to read)
 const TRAIN_Y = 0;
+// x, y: where it is as we pass it (the valley on the right, the sea on the left; the sea stacks
+// stand from 60 m out)
 const GLIDERS = [
-  { pass: 98, x: 34, y: 24, side: 1 }, // over the valley on the serpentine
-  { pass: 168, x: -48, y: 30, side: -1 }, // over the sea along the coast
+  { pass: 98, x: 15, y: 13, side: 1 }, // over the valley on the serpentine
+  { pass: 168, x: -17, y: 14, side: -1 }, // over the sea along the coast
 ];
 const GLIDE_V = 10; // m/s its own speed along the road
+const GLIDE_SINK = 0.6; // m/s it comes down: ~10 m higher where we first see it
+const GLIDE_SWAY = 5; // m its S-turns swing it sideways
 // x: the nearest one's distance from the road, ahead: how far ahead of us the pod swims, spread:
 // metres between them across / along, h: jump height
 const PODS = [
@@ -241,7 +246,8 @@ export class Vignettes {
       if (rel < -80 || rel > 520) continue;
       gv = true;
       const turn = Math.sin(t * 0.25 + o.pass);
-      this.glider.position.set(o.x + 9 * turn, o.y + 2 * Math.sin(t * 0.4), -rel);
+      const sink = GLIDE_SINK * Math.max(0, o.tPass - t); // (level once we're past)
+      this.glider.position.set(o.x + GLIDE_SWAY * turn, o.y + sink + 1.2 * Math.sin(t * 0.4), -rel);
       this.glider.rotation.set(0.05, 0.25 * Math.cos(t * 0.25 + o.pass), -0.35 * Math.cos(t * 0.25 + o.pass), 'YXZ');
       setGlow(this.gliderGlow, 1.2 + 2.5 * c.pulse);
     }

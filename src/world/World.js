@@ -88,7 +88,7 @@ export class World {
     this.mountains = new Mountains(this);
     this.harp = new BridgeHarp(scene, map, this.biomes);
     this.bridgeLife = new BridgeLife(scene, map, this.biomes);
-    this.ropeway = new Ropeway(this, map); // gondolas over the serpentine (we pass under them on bar 22)
+    this.ropeway = new Ropeway(this, map); // gondolas over the serpentine (we pass under them on bar 28)
     this.coastLife = new CoastLife(this, map); // lighthouse + its signal on the clouds, fleet, jetties, sea stacks
     this.shoreLife = new ShoreLife(this, map); // the waterfront where the bridge lands: quay, harbour, abutments
     this.vignettes = new Vignettes(scene, map, this.biomes); // train, paraglider, dolphins, yacht, stunt plane

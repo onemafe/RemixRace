@@ -198,9 +198,11 @@ export class HeliChase {
     const h = this.h;
     const { t, beat } = c;
     const on = beat > this.beats[0] && beat < this.beats[1];
-    // seek / pause: start the show state afresh
-    if (Math.abs(beat - (this._lastBeat ?? beat)) > 2) this._reset(playerX);
-    this._lastBeat = beat;
+    // seek: start the show state afresh. In edit beats: the short edit's cut inside the show is a
+    // jump of 64 song beats that isn't a seek (it set the on-air clock back to 0:00)
+    const eb = this.map.S(beat);
+    if (Math.abs(eb - (this._lastBeat ?? eb)) > 2) this._reset(playerX);
+    this._lastBeat = eb;
 
     // ---------------------------------------------------------------- flight path
     const p = this.path;

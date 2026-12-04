@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import { LANES, LANE_W, ROAD_HALF, laneX } from '../world/World.js';
 import { PARK_X } from '../world/Factories.js';
 import { KICK_IN } from '../core/TrackMap.js';
-import { SHOT } from '../traffic/PinkCompanion.js';
+import { APPEAR, SHOT } from '../traffic/PinkCompanion.js';
+import { JUMP_G } from '../traffic/SpecialCars.js';
 
 const X_LIMIT = ROAD_HALF - 1.1;
 const KEY_SPEED = 13; // m/s lateral with keys (and touch: holding a screen half)
@@ -16,7 +17,7 @@ const MAGNET = 5; // 1/s pull to nearest lane centre when idle
 const PULL_OUT = [3, 75]; // distance range of the pull-out manoeuvre
 const WHEEL_R = 0.35;
 const PARK_IN = 120; // metres before the stop where the parking manoeuvre starts
-const G = 26; // m/s^2: a bit more than real gravity, so jumps land with the music
+const G = JUMP_G;
 const DROP_KICK = 6; // max upward speed kept when rolling off something that isn't a kicker
 
 const smooth = (a, b, x) => {
@@ -111,13 +112,16 @@ export class Player {
       // handing control back (also after a seek out of a parking manoeuvre): start from the road
       if (this.autopilot && Math.abs(this.target) > X_LIMIT) this.target = laneX((LANES - 1) / 2);
       this.autopilot = false;
-      // the pink car's scene (her orbit shot) is a cutscene: the keys and the screen halves do nothing,
-      // the car settles into the nearest lane and holds it
-      const cutscene = beat >= SHOT[0] && beat < SHOT[1];
+      // the pink car's scene is a cutscene from the moment she appears (so nothing we do can spoil it):
+      // the keys and the screen halves do nothing, the car glides into the middle lane and holds it
+      const cutscene = beat >= APPEAR && beat < SHOT[1];
       const active = !cutscene && inp.steer !== 0;
       if (active) this.target += inp.steer * KEY_SPEED * dt;
       this.target = THREE.MathUtils.clamp(this.target, -X_LIMIT, X_LIMIT);
-      if (!active) {
+      if (cutscene) {
+        const mid = laneX((LANES - 1) / 2);
+        this.target += (mid - this.target) * (1 - Math.exp(-2.2 * dt));
+      } else if (!active) {
         const nearest = laneX(THREE.MathUtils.clamp(Math.round(this.target / LANE_W + (LANES - 1) / 2), 0, LANES - 1));
         this.target += (nearest - this.target) * (1 - Math.exp(-MAGNET * dt));
       }

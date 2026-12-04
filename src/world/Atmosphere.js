@@ -77,7 +77,7 @@ const R = 780;
 // the sky's key hands over from the moon (set by then) to the sun as the sun nears the horizon: a
 // crossfade over these sun elevations (rad), not a switch (the clouds flared up with sunlight at once
 // as we left the city, and the glints on the water jumped across)
-const HANDOVER = [-0.06, 0.03];
+const HANDOVER = [-0.11, 0.06]; // (from the peak, still in the city, to well past the beach)
 const GLINT_SUN = new THREE.Color(0xffd9a0);
 
 const tmp = {};

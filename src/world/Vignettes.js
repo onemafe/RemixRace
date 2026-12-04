@@ -30,15 +30,14 @@ const std = (o) => bendMaterial(new THREE.MeshStandardMaterial(o));
 const CLIFF_TRAIN = [78, 106]; // overtakes us over these beats
 const TRAIN_X = 30; // viaduct across the valley, right of the road (was 54 m: too far to read)
 const TRAIN_Y = 0;
-// x, y: where it is as we pass it (the valley on the right, the sea on the left; the sea stacks
+// x, y: where it is as we pass it, sway: how far (m) its S-turns swing it sideways (the valley on the right, the sea on the left; the sea stacks
 // stand from 60 m out)
 const GLIDERS = [
-  { pass: 98, x: 15, y: 13, side: 1 }, // over the valley on the serpentine
-  { pass: 168, x: -17, y: 14, side: -1 }, // over the sea along the coast
+  { pass: 98, x: 0, y: 10, side: 1, sway: 1.2 }, // over the serpentine: straight over our heads
+  { pass: 168, x: -17, y: 14, side: -1, sway: 5 }, // over the sea along the coast
 ];
 const GLIDE_V = 10; // m/s its own speed along the road
 const GLIDE_SINK = 0.6; // m/s it comes down: ~10 m higher where we first see it
-const GLIDE_SWAY = 5; // m its S-turns swing it sideways
 // x: the nearest one's distance from the road, ahead: how far ahead of us the pod swims, spread:
 // metres between them across / along, h: jump height
 const PODS = [
@@ -247,7 +246,7 @@ export class Vignettes {
       gv = true;
       const turn = Math.sin(t * 0.25 + o.pass);
       const sink = GLIDE_SINK * Math.max(0, o.tPass - t); // (level once we're past)
-      this.glider.position.set(o.x + GLIDE_SWAY * turn, o.y + sink + 1.2 * Math.sin(t * 0.4), -rel);
+      this.glider.position.set(o.x + o.sway * turn, o.y + sink + 1.2 * Math.sin(t * 0.4), -rel);
       this.glider.rotation.set(0.05, 0.25 * Math.cos(t * 0.25 + o.pass), -0.35 * Math.cos(t * 0.25 + o.pass), 'YXZ');
       setGlow(this.gliderGlow, 1.2 + 2.5 * c.pulse);
     }

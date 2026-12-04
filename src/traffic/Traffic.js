@@ -11,7 +11,8 @@
 // Dance: in drop 2 and the peak, on every bar downbeat all non-row vehicles shift one lane together
 // (right, back, left, back) so the whole traffic sways with the bars.
 // The bass line is painted on the road (BassRoll); traffic never sits on it, so following the bass
-// line is always a clean path. Every vehicle moves forward at half our speed and its position is a
+// line is always a clean path. Ramps are the exception: they go where the bass line is, and the records
+// they're over are lifted onto the ride (up the ramp, along the jump), so a jump catches the bass too. Every vehicle moves forward at half our speed and its position is a
 // pure function of song time. Overtaken vehicles light up pink; hitting one muffles the music.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -36,28 +37,31 @@ const TYPES = {
   truck: { L: 12, w: 2.4, h: 2.7 },
   ...SPECIAL,
 };
-// special vehicles by meeting beat (bars 72-88 and 103-107 are cut in the short edit and drop out)
-// A third field chains a second vehicle onto the first one's jump: a car carrier in the same lane, placed
-// so that flying off the first one's kicker lands us on its deck (chainAfter), then off its front.
+// special vehicles by meeting beat (bars 72-88 and 103-107 are cut in the short edit and drop out):
+// [beat, type, chain?, side?]
+//   chain: a plain truck in the same lane, placed so that flying off the first one's kicker lands us on
+//          its roof (chainBeat); we roll off its front
+//   side : a plain truck in the next lane alongside the carrier's deck, its roof about level with it:
+//          swerve over onto it and drop off its front instead
+// Their lane is picked by the bass line (most records along the ride, see liftScore)
 const SPECIALS = [
   // ramps (mound / tow / carrier) every 2-4 bars, a party car now and then in between; none in the
-  // tunnel's ceiling, while the pink car is with us (212-248) or in the build-up into drop 2
+  // tunnel's ceiling, while the pink car is with us (212-248) or in the build-up into drop 2. Just two
+  // in the groove (no bass there yet, so no records over them)
   [76, 'mound'], // groove: the serpentine
-  [92, 'tow'],
-  [100, 'tow', 'carrier'], // tow truck -> car carrier
-  [108, 'mound'],
+  [100, 'tow'],
   [122, 'party'], // in the tunnel (with its echo)
   [132, 'mound'], // drop 1: out of the tunnel along the coast
   [140, 'tow'],
   [152, 'mound'],
   [162, 'party'],
-  [172, 'carrier'],
+  [172, 'carrier', null, 'side'],
   [178, 'mound'],
-  [186, 'tow', 'carrier'], // under the sea cliff, right before the bridge: tow truck -> car carrier
-  [200, 'carrier'], // the break: up the bridge hump
+  [186, 'tow', 'truck'], // under the sea cliff, right before the bridge: tow truck -> truck roof
+  [200, 'carrier', null, 'side'], // the break: up the bridge hump
   [207, 'party'],
   [266, 'carrier'], // drop 2 downtown
-  [274, 'tow', 'carrier'], // tow truck -> car carrier
+  [274, 'tow', 'truck'], // tow truck -> truck roof
   [284, 'mound'],
   [296, 'tow'],
   [308, 'party'],
@@ -67,16 +71,19 @@ const SPECIALS = [
   [360, 'tow'], // the peak
   [367, 'carrier'],
   [374, 'mound'],
-  [390, 'mound'], // outro
+  [390, 'mound'], // outro (after the bass: no records)
   [397, 'tow'],
   [405, 'party'],
 ];
 // a chained pair drives at this share of our speed (both alike, so the gap between them holds)
 const CHAIN_SELF = 0.65;
-// where on the carrier we come down (metres from its rear: the deck runs from 5 to 16.8), first choice
-// first; the smallest gap between the two vehicles at take-off
-const CHAIN_LAND = [9, 8, 7, 6];
-const CHAIN_GAP = 0.8;
+// where on the truck's roof we come down (our centre, metres from its rear), first choice first; the
+// smallest gap between the two vehicles at take-off
+const CHAIN_LAND = [6, 5, 4.5, 4];
+const CHAIN_GAP = 1.2;
+const SIDE_AT = 5; // a side truck's rear is this far along the carrier (where its deck begins)
+const NUDGE = [0, -0.5, 0.5, -1, 1, -1.5, 1.5, -2, 2]; // beats a ramp may move to sit under the bass line
+const SAME_LANE = 12; // beats: specials this close to each other go into different lanes
 const BODY_SPECIAL = { carrier: new THREE.Color(0xe4e6f0), tow: new THREE.Color(0xf2c14e), mound: new THREE.Color(1, 1, 1), party: new THREE.Color(0xb3262f) }; // party: cherry red
 
 const DANCE = [0, 1, 0, -1];
@@ -159,15 +166,14 @@ function airTime(e, h) {
 // height over the road after tau seconds in the air off edge e
 const arcY = (e, tau) => e.h + e.kick * tau - (JUMP_G / 2) * tau * tau;
 
-// Place a car carrier (driving just like `v`) so that flying off the kicker of `v` (a vehicle met on
-// beat v.b) lands us on its deck. Returns its meeting beat, or null if it can't be done there (not
-// enough speed to reach the deck with room between the two).
-function chainBeat(map, v) {
+// Place a vehicle of `type` (driving just like `v`, in its lane) so that flying off the kicker of `v`
+// (met on beat v.b) lands us on its roof. Returns its meeting beat, or null if it can't be done there
+// (not enough speed to reach it with room between the two).
+function chainBeat(map, v, type) {
   const e = kickEdge(v.type);
   const tsL = e && editTimeAtU(map, v, e.u);
   if (!e || tsL === null) return null;
-  const deck = PROFILE.carrier[1].h0;
-  const tau = airTime(e, deck);
+  const tau = airTime(e, TYPES[type].h);
   if (tau === null) return null;
   const [, DL] = atEdit(map, tsL);
   const [, DLand] = atEdit(map, tsL + tau);
@@ -189,38 +195,66 @@ function chainBeat(map, v) {
   return null;
 }
 
-// Records over the jumps (BassRoll.addAir): along the arc off each kicker, as if we take it in its
-// lane, and over the car carriers' decks (we ride them). [{ s (road distance), x, y (record height) }]
-const REC_Y = 0.95; // a record's height over what we drive on (as on the road)
-const ARC_STEP = 7; // m between records along an arc
-export function jumpRecords(map, V) {
-  const out = [];
-  const deck = PROFILE.carrier[1].h0;
-  for (const v of V) {
-    const x = laneX(v.lane0);
-    if (v.type === 'carrier') {
-      // the deck: from where we come down on it (a chained one) or from the top of its ramp
-      const from = v.chainLand !== undefined ? v.chainLand + 1.5 : 7;
-      for (let u = from; u <= 15.5; u += 3.5) {
-        const ts = editTimeAtU(map, v, u);
-        if (ts !== null) out.push({ s: atEdit(map, ts)[1], x, y: deck + REC_Y });
-      }
-    }
-    const e = kickEdge(v.type);
-    const tsL = e && editTimeAtU(map, v, e.u);
-    if (!e || tsL === null) continue;
-    // down to the road, or to the deck of the carrier chained to this one
-    const T = airTime(e, v.next ? deck : 0);
-    const [, DL] = atEdit(map, tsL);
-    let last = DL - ARC_STEP / 2; // the first one a little way off the edge
-    for (let tau = 0.02; tau < T - 0.1; tau += 0.01) {
-      const [, D] = atEdit(map, tsL + tau);
-      if (D - last < ARC_STEP) continue;
-      last = D;
-      out.push({ s: D, x, y: arcY(e, tau) + REC_Y });
-    }
+// The meeting beat of a vehicle driving just like `v` whose rear runs `off` metres ahead of v's rear
+function sideBeat(map, v, off) {
+  const ts0 = v.tbs - 3; // before both meetings: both at their own speed, the gap holds
+  const [, D0] = atEdit(map, ts0);
+  const s0 = vehicleS(v, ts0, D0);
+  let a = v.b;
+  let b = v.b + 12;
+  for (let k = 0; k < 40; k++) {
+    const m = (a + b) / 2;
+    if (vehicleS(motion(map, m, 0, v), ts0, D0) - s0 < off) a = m;
+    else b = m;
   }
-  return out;
+  return (a + b) / 2;
+}
+
+// ---- records on the rides: a bass record in a ramp's lane, met while we'd be up on it or flying off
+// it, is lifted to that height (BassRoll catches it by height then). Song time stays as it is: the
+// records are still the bass notes, the ramps are placed under them.
+const REC_Y = 0.95; // a record's height over what we drive on (as on the road)
+// edit time at which we're at road distance s
+function editTimeAtS(map, s) {
+  let a = 0;
+  let b = map.duration;
+  for (let k = 0; k < 44; k++) {
+    const m = (a + b) / 2;
+    if (map.distanceAt(m) < s) a = m;
+    else b = m;
+  }
+  return map.st((a + b) / 2);
+}
+// a ride's jump: its kicker edge, when we leave it, how long we fly (down to nextH: road or a roof)
+function liftOf(map, v, nextH = 0) {
+  const e = kickEdge(v.type);
+  const tsL = e ? editTimeAtU(map, v, e.u) : null;
+  return { e, tsL, T: (e && airTime(e, nextH)) || 0 };
+}
+// how high we are at edit time ts if we take ride v in its lane, or null (not on it or over it then)
+function rideHeight(map, v, ts, L) {
+  if (L.tsL !== null && ts > L.tsL) {
+    const tau = ts - L.tsL;
+    return tau < L.T ? arcY(L.e, tau) : null;
+  }
+  const u = uAt(map, v, ts);
+  return u < 0 || u > v.L ? null : surfaceAt(v, u).h;
+}
+const isRide = (v) => !!PROFILE[v.type] || !!v.ride;
+// BassRoll's records [{ s, lane, y? }]: sets y on the ones up on a ride
+export function liftRecords(map, V, items) {
+  const rides = V.filter(isRide).map((v) => [v, liftOf(map, v, v.next ? v.next.h : 0)]);
+  for (const it of items) {
+    if (it.lane < 0) continue;
+    const ts = editTimeAtS(map, it.s);
+    let y = -1;
+    for (const [v, L] of rides) {
+      if (v.lane0 !== it.lane || Math.abs(v.tbs - ts) > 20) continue;
+      const h = rideHeight(map, v, ts, L);
+      if (h !== null && h > 0.05) y = Math.max(y, h);
+    }
+    if (y > 0) it.y = y + REC_Y;
+  }
 }
 
 // Each vehicle gets a precomputed list of lane changes. Rules:
@@ -253,7 +287,7 @@ export function buildVehicles(map, roll, avoid = () => false, clear = []) {
       moves.pop();
       lane = moves.length ? moves[moves.length - 1].to : o.lane;
     }
-    if (!free(lane, o.b)) return;
+    if (!(o.onBass ? lane >= 0 && lane < LANES && !avoid(lane, o.b) : free(lane, o.b))) return;
     if (map.inCut(o.b)) return; // short edit: we never reach it
 
     const T = TYPES[o.type || 'car'];
@@ -327,36 +361,83 @@ export function buildVehicles(map, roll, avoid = () => false, clear = []) {
     P.changer(bar * 4 - 2, bar + 11); // swerves on beat 3 of the previous bar, met on beat 2
   }
 
-  // specials: in a lane off the bass line, alternating sides of the road (never two in a row on the
-  // same side); their lane is cleared of other traffic around them and ahead (where we ride the deck
-  // or come down from the jump)
+  // specials: a ramp goes into the lane where the bass records run along its ride and jump (the most
+  // records, the ones in the air counting double), a party car off the bass line; ties alternate the
+  // sides of the road. Their lane is cleared of other traffic around them and ahead (where we ride the
+  // deck or come down from the jump)
   const specials = [];
   const PREF = [1, 3, 0, 4, 2, 3, 1, 4, 0, 2];
-  SPECIALS.forEach(([b, type, then], i) => {
-    if (map.inCut(b)) return;
-    // a chain: both at the same share of our speed; where the second one goes doesn't depend on the lane
-    const self = then ? CHAIN_SELF : undefined;
-    const lead = then ? { b, type, L: TYPES[type].L, ...motion(map, b, self) } : null;
-    const b2 = then ? chainBeat(map, lead) : null;
+  const recs = roll.items.filter((it) => it.lane >= 0).map((it) => ({ lane: it.lane, ts: editTimeAtS(map, it.s) }));
+  const liftScore = (v, lane, nextH = 0) => {
+    const L = liftOf(map, v, nextH);
+    let n = 0;
+    for (const r of recs) {
+      if (r.lane !== lane || Math.abs(r.ts - v.tbs) > 20) continue;
+      const h = rideHeight(map, v, r.ts, L);
+      if (h !== null && h > 0.05) n += L.tsL !== null && r.ts > L.tsL ? 2 : 1;
+    }
+    return n;
+  };
+  const inRoad = (l) => l >= 0 && l < LANES;
+  // a lane another special (or a ride truck) took: within SAME_LANE beats, or anywhere they'd drive
+  // into each other while we watch (a slow one is on screen long before we meet it)
+  const G = editGrid(map);
+  const taken = (lane, w) => specials.some((sp) => sp.lane0 === lane && (Math.abs(sp.b - w.b) < SAME_LANE || overlap(G, sp, w)));
+  SPECIALS.forEach(([b0, type, then, side], i) => {
+    const self = then ? CHAIN_SELF : undefined; // a chain: both at the same share of our speed
     const start = PREF[i % PREF.length];
-    for (let k = 0; k < LANES; k++) {
-      const lane = (start + (k % 2 ? -1 : 1) * Math.ceil(k / 2) + LANES) % LANES;
-      if (roll.busy(lane, b, 1, 1) || avoid(lane, b)) continue;
-      if (b2 !== null && (roll.busy(lane, b2, 1, 1) || avoid(lane, b2))) continue;
-      const v = add({ b, lane, kind: type === 'party' ? 'show' : 'ramp', type, self });
-      if (!v) continue;
-      specials.push(v);
-      if (b2 !== null) {
-        const w = add({ b: b2, lane, kind: 'ramp', type: then, like: lead });
+    const order = [];
+    for (let k = 0; k < LANES; k++) order.push((start + (k % 2 ? -1 : 1) * Math.ceil(k / 2) + LANES) % LANES);
+    // candidates [score, b, lane, probe, b2]: a ramp may move a little to sit under more of the bass
+    // line; a party car stays on its beat, off the bass line
+    let best = null;
+    for (const off of type === 'party' ? [0] : NUDGE) {
+      const b = b0 + off;
+      if (map.inCut(b)) continue;
+      const probe = { b, type, L: TYPES[type].L, ...motion(map, b, self ?? TYPES[type].self ?? SELF_SPEED) };
+      // where the second one of a chain goes doesn't depend on the lane
+      const b2 = then ? chainBeat(map, probe, then) : null;
+      if (then && b2 === null) continue;
+      const next = then ? { b: b2, type: then, L: TYPES[then].L, ...motion(map, b2, 0, probe) } : null;
+      // a carrier with a truck alongside: only where the truck fits into a lane next to it
+      const bs = side ? sideBeat(map, probe, SIDE_AT) : null;
+      const truck = side ? { b: bs, type: 'truck', L: TYPES.truck.L, ...motion(map, bs, 0, probe) } : null;
+      const sideLanes = (lane) =>
+        [lane + 1, lane - 1].filter((l) => inRoad(l) && !avoid(l, b) && !avoid(l, bs) && !taken(l, truck));
+      for (const lane of order) {
+        if (avoid(lane, b) || taken(lane, probe) || (next && (avoid(lane, b2) || taken(lane, next)))) continue;
+        let sc = type === 'party' ? 0 : liftScore(probe, lane, then ? TYPES[then].h : 0);
+        if (next) sc += liftScore(next, lane); // (its roof)
+        const offBass = !roll.busy(lane, b, 1, 1) && (b2 === null || !roll.busy(lane, b2, 1, 1));
+        if (sc === 0 && !offBass) continue; // on the bass line only to lift its records
+        const rank = sc + (side && sideLanes(lane).length ? 1000 : 0);
+        if (!best || rank > best[0]) best = [rank, b, lane, probe, b2];
+      }
+    }
+    if (!best) return;
+    const [, b, lane, probe, b2] = best;
+    const v = add({ b, lane, kind: type === 'party' ? 'show' : 'ramp', type, self, onBass: true });
+    if (!v) return;
+    specials.push(v);
+    if (b2 !== null) {
+      const w = add({ b: b2, lane, kind: 'ride', type: then, like: probe, ride: true, onBass: true });
+      if (w) {
+        v.next = w;
+        specials.push(w);
+      }
+    }
+    if (side) {
+      const bs = sideBeat(map, v, SIDE_AT);
+      const truck = { b: bs, type: 'truck', L: TYPES.truck.L, ...motion(map, bs, 0, v) };
+      const sides = [lane + 1, lane - 1].filter((l) => inRoad(l) && !avoid(l, b) && !avoid(l, bs) && !taken(l, truck));
+      sides.sort((x, y) => liftScore(truck, y) - liftScore(truck, x)); // (more records on its roof)
+      for (const sl of sides) {
+        const w = add({ b: bs, lane: sl, kind: 'ride', type: 'truck', like: v, ride: true, onBass: true });
         if (w) {
-          v.next = w;
           specials.push(w);
-          // where we come down on it (the records over its deck start there)
-          const e = kickEdge(type);
-          w.chainLand = uAt(map, w, editTimeAtU(map, v, e.u) + airTime(e, PROFILE.carrier[1].h0));
+          break;
         }
       }
-      break;
     }
   });
   const lanesOf = (v) => [v.lane0, ...v.moves.map((m) => m.to)];
@@ -364,9 +445,10 @@ export function buildVehicles(map, roll, avoid = () => false, clear = []) {
     (v) =>
       !clear.some((c) => v.b >= c.b0 && v.b <= c.b1 && lanesOf(v).includes(c.lane)) &&
       (SPECIAL[v.type] ||
+        v.ride ||
         !specials.some((sp) => {
           const db = v.b - sp.b;
-          const [lo, hi] = sp.type === 'party' ? [-1.5, 1.5] : [-1.5, 6];
+          const [lo, hi] = sp.type === 'party' ? [-1.5, 1.5] : [-1.5, 8]; // (room to come down and steer away)
           return db >= lo && db <= hi && lanesOf(v).includes(sp.lane0);
         })),
   );
@@ -374,11 +456,45 @@ export function buildVehicles(map, roll, avoid = () => false, clear = []) {
   return dropClashes(map, out);
 }
 
+// time grid in edit time: song time and our distance at each step (built once per map)
+const _grids = new WeakMap();
+function editGrid(map) {
+  if (_grids.has(map)) return _grids.get(map);
+  const STEP = 0.25; // s
+  const n = Math.ceil(map.st(map.duration) / STEP) + 1;
+  const songT = new Float64Array(n);
+  const Ds = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    const ts = k * STEP;
+    songT[k] = ts < map.offset ? ts : map.timeAtBeat(map.unS(map.beatAt(ts)));
+    Ds[k] = map.distanceAt(songT[k]);
+  }
+  const G = { STEP, n, songT, Ds };
+  _grids.set(map, G);
+  return G;
+}
+// do two vehicles in the same lane (no lane changes) drive into each other while one is on screen?
+// a, c: { tbs, L, and the motion fields }
+function overlap(G, a, c) {
+  const [p, q] = a.tbs <= c.tbs ? [a, c] : [c, a];
+  const k0 = Math.max(0, Math.floor((q.tbs - 25) / G.STEP));
+  const k1 = Math.min(G.n - 1, Math.ceil((p.tbs + 8) / G.STEP));
+  for (let k = k0; k <= k1; k++) {
+    const ts = k * G.STEP;
+    const D = G.Ds[k];
+    const sp = vehicleS(p, ts, D);
+    const sq = vehicleS(q, ts, D);
+    if (sp - D > AHEAD || sq - D > AHEAD || sp + p.L - D < -BEHIND) continue;
+    if (sp > sq + q.L + 1 || sq > sp + p.L + 1) continue;
+    return true;
+  }
+  return false;
+}
+
 // Vehicles drive at different speeds (a car carrier is faster than a party car), so one could run
 // through another in the same lane while we watch. Simulate every nearby pair over the time both are
 // on screen; of a clashing pair the plain vehicle goes, or the later of two specials.
 function dropClashes(map, V) {
-  const STEP = 0.25; // s
   const lanesOf = (v) => new Set([v.lane0, ...v.moves.map((m) => m.to)]);
   const laneAt = (v, t) => {
     let lane = v.lane0;
@@ -388,16 +504,7 @@ function dropClashes(map, V) {
     }
     return lane;
   };
-  // time grid in edit time: song time and our distance at each step
-  const tsMax = map.st(map.duration);
-  const n = Math.ceil(tsMax / STEP) + 1;
-  const songT = new Float64Array(n);
-  const Ds = new Float64Array(n);
-  for (let k = 0; k < n; k++) {
-    const ts = k * STEP;
-    songT[k] = ts < map.offset ? ts : map.timeAtBeat(map.unS(map.beatAt(ts)));
-    Ds[k] = map.distanceAt(songT[k]);
-  }
+  const { STEP, n, songT, Ds } = editGrid(map);
   const gone = new Set();
   const sets = V.map(lanesOf);
   for (let i = 0; i < V.length; i++) {
@@ -418,8 +525,8 @@ function dropClashes(map, V) {
         if (sa - D > AHEAD || sc - D > AHEAD || sa + a.L - D < -BEHIND) continue;
         if (sa > sc + c.L + 1 || sc > sa + a.L + 1) continue;
         if (Math.abs(laneAt(a, songT[k]) - laneAt(c, songT[k])) > 0.85) continue;
-        const sa_ = !!SPECIAL[a.type];
-        const sc_ = !!SPECIAL[c.type];
+        const sa_ = !!SPECIAL[a.type] || !!a.ride;
+        const sc_ = !!SPECIAL[c.type] || !!c.ride;
         gone.add(sa_ && !sc_ ? c : !sa_ && sc_ ? a : c);
         break;
       }
@@ -682,6 +789,9 @@ export class Traffic {
           for (const u of [uB, uC, uF]) {
             const sf = surfaceAt(v, Math.min(v.L, Math.max(0, u)));
             if (sf.ramp && u !== uC) continue; // a ramp only counts under our centre: we drive up it
+            // our centre past its front while we drop off it (everything is slower than us, so it's
+            // falling behind): leaving a roof, not a crash
+            if (uC > v.L) break;
             if (ride < sf.h - sf.tol) {
               this.state[i] = 2;
               this.tEvent[i] = t;

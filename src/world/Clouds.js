@@ -207,7 +207,7 @@ export class Clouds {
     u.uKeyDir.value.copy(atmo.keyDir);
     u.uKeyCol.value.copy(this._moonCol).lerp(this._sunCol, sk);
     const moonAmt = 0.22 * THREE.MathUtils.clamp((atmo.moonDir.y + 0.04) / 0.1, 0, 1);
-    const sunAmt = (0.25 + 1.6 * day) * THREE.MathUtils.smoothstep(atmo.sunDir.y, -0.04, 0.08);
+    const sunAmt = (0.25 + 1.6 * day) * THREE.MathUtils.smoothstep(atmo.sunDir.y, -0.11, 0.1);
     u.uKeyAmt.value = THREE.MathUtils.lerp(moonAmt, sunAmt, sk);
     const top = sky.top.value;
     const mid = sky.mid.value;

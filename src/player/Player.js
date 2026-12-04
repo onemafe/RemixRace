@@ -58,8 +58,10 @@ export class Player {
       this.climb = 0;
     } else if (dt > 0) {
       // the surface fell away, or we just rolled off the top edge of a kicker: fly. Over a kicker
-      // we're launched, otherwise we keep a little lift
-      const offKicker = this.kick > 0 && kick === 0 && ground <= this.y + 0.05;
+      // we're launched, otherwise we keep a little lift. Off a kicker: what's under us now is no higher
+      // than the ramp would have taken us (at 30 fps a frame can step from below the tow truck's ramp
+      // top straight onto its cab roof, a little higher than where we were: still a launch)
+      const offKicker = this.kick > 0 && kick === 0 && ground <= this.y + Math.max(0.05, this.climb * dt);
       if (!this.air && (ground < this.y - 0.05 || offKicker)) {
         this.air = true;
         this.vy = this.kick > 0 ? this.kick : Math.min(Math.max(this.climb, 0), DROP_KICK);

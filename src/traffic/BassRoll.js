@@ -5,9 +5,9 @@
 //   - the bass of that note hits a little harder (bass layer briefly above its original level),
 //   - consecutive catches grow the long-exposure light trails behind the car (streak).
 // Traffic is generated so that it never sits on the bass line (see busy()).
-// Jumps carry records too (addAir, from Traffic.js jumpRecords): a line of them along the arc off each
-// kicker and over the car carriers' decks, caught at the height we fly / ride at. Missing one of those
-// doesn't cut the streak (you only get them if you take the jump).
+// Ramps sit on the bass line (Traffic.js): the records met while we'd be up on one or flying off it are
+// lifted there (liftRecords sets their y) and caught at the height we fly / ride at. Missing one of
+// those doesn't cut the streak (you only get them if you take the ride), nor does flying over one.
 import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
 import { glowMat } from '../world/Factories.js';
@@ -117,15 +117,6 @@ export class BassRoll {
     return 1 + BOOST * Math.exp(-Math.max(0, t - this._lastCatch) * 5);
   }
 
-  // records over the jumps: [{ s, x, y (record height) }]
-  addAir(list) {
-    for (const a of list) this.items.push({ s: a.s, lane: -1, x: a.x, y: a.y });
-    this.items.sort((a, b) => a.s - b.s);
-    this.state = new Uint8Array(this.items.length);
-    this.tCaught = new Float32Array(this.items.length);
-    this._lastT = -1; // (resync on the next update)
-  }
-
   _resync(D) {
     this.items.forEach((it, i) => {
       this.state[i] = it.s < D - CAR_HALF_L ? 2 : 0;
@@ -164,7 +155,7 @@ export class BassRoll {
           this._spawnRing(it.s, playerX, t);
         } else if (rel < -CAR_HALF_L) {
           this.state[i] = 2;
-          if (!air) this.streak = Math.max(0, this.streak - 0.2);
+          if (!air && playerY < 2.2) this.streak = Math.max(0, this.streak - 0.2);
         }
       }
 

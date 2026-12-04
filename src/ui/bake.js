@@ -88,7 +88,7 @@ function patchUrl(w, h, color, alt) {
       .join(' ');
     const content =
       `<defs><clipPath id="pc"><polygon points="${pts}"/></clipPath></defs>` +
-      `<g clip-path="url(#pc)"><g filter="url(#mottle)"><g filter="url(#ragS)"><rect x="0" y="0" width="${w}" height="${h}" fill="${color}"/></g></g></g>`;
+      `<g clip-path="url(#pc)"><g filter="url(#ragS)"><rect x="0" y="0" width="${w}" height="${h}" fill="${color}"/></g></g>`;
     patchUrls.set(key, bakeUrl(content, [0, 0, w, h], density(3)));
   }
   return patchUrls.get(key);

@@ -39,18 +39,18 @@
         <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -3.2 0 0 0 2.7" result="sp" />
         <feComposite in="d" in2="sp" operator="in" />
       </filter>
-      <!-- the cover's ripple over a surface: faint small blotches, a little darker in places and lighter
-           in others, broken into grain (shade: plum, light: white; only where the shape is) -->
+      <!-- the cover's ripple on the pink masses: soft faint blotches, a deeper pink in places and lighter
+           in others (no dark ink), a little grain in them; only where the shape is -->
       <filter id="mottle" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
-        <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="9" result="lo" />
-        <feColorMatrix in="lo" type="matrix" values="0 0 0 0 0.169  0 0 0 0 0.039  0 0 0 0 0.133  -6 0 0 0 2.7" result="sh0" />
-        <feComponentTransfer in="sh0" result="sh"><feFuncA type="table" tableValues="0 0.3 0.3" /></feComponentTransfer>
-        <feColorMatrix in="lo" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  6 0 0 0 -3.3" result="li0" />
-        <feComponentTransfer in="li0" result="li"><feFuncA type="table" tableValues="0 0.45 0.45" /></feComponentTransfer>
-        <feMerge result="spots"><feMergeNode in="sh" /><feMergeNode in="li" /></feMerge>
+        <feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="1" seed="9" result="lo" />
+        <feColorMatrix in="lo" type="matrix" values="0 0 0 0 0.93  0 0 0 0 0.45  0 0 0 0 0.66  -3 0 0 0 1.35" result="sh0" />
+        <feComponentTransfer in="sh0" result="sh"><feFuncA type="table" tableValues="0 0.35 0.35" /></feComponentTransfer>
+        <feColorMatrix in="lo" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  3 0 0 0 -1.65" result="li0" />
+        <feComponentTransfer in="li0" result="li"><feFuncA type="table" tableValues="0 0.4 0.4" /></feComponentTransfer>
+        <feMerge result="sp0"><feMergeNode in="sh" /><feMergeNode in="li" /></feMerge>
+        <feGaussianBlur in="sp0" stdDeviation="3" result="spots" />
         <feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="1" seed="21" result="hi" />
-        <feColorMatrix in="hi" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0" result="ha" />
-        <feComponentTransfer in="ha" result="grain"><feFuncA type="discrete" tableValues="0 1" /></feComponentTransfer>
+        <feColorMatrix in="hi" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.4 0 0 0 -0.1" result="grain" />
         <feComposite in="spots" in2="grain" operator="in" result="gs" />
         <feComposite in="gs" in2="SourceGraphic" operator="atop" />
       </filter>

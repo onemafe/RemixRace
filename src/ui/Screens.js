@@ -3,7 +3,7 @@
 // edges and run off the frame. The screens borrow that:
 //   - a dithered pink mass fitted round each screen's text (SVG filter #dither, index.html)
 //   - torn, grainy patches for buttons and stickers (#ragS on a pseudo-element: the text stays crisp)
-//   - the cover's ripple on every surface: faint small blotches of shade and light in grain (#mottle)
+//   - the cover's ripple on the pink masses: soft faint blotches, deeper pink and lighter (#mottle)
 //   - grain in the type, the small type too (#rag, gentler #ragT)
 //   - flat white drops like the one on the cover
 //   - the loading bar: white grain that develops left to right inside the start patch (#grainDev)
@@ -153,11 +153,11 @@ export async function bakeCassette(tape, coverUrl) {
   const body = torn(4, 4, 312, 196, 18, 3);
   const cover = await coverDataUrl(coverUrl).catch(() => '');
   const content = `<defs><clipPath id="tapeLab"><rect x="24" y="20" width="272" height="114"/></clipPath></defs>
-    <g filter="url(#mottle)"><g filter="url(#ragS)"><path d="${body}" fill="#fff"/></g></g>
+    <g filter="url(#ragS)"><path d="${body}" fill="#fff"/></g>
     ${cover ? `<image href="${cover}" xlink:href="${cover}" x="24" y="-60" width="272" height="272" clip-path="url(#tapeLab)" preserveAspectRatio="xMidYMid slice"/>` : ''}
     <g filter="url(#ragS)"><rect x="24" y="20" width="272" height="114" fill="none" stroke="#2b0a22" stroke-width="2"/></g>
-    <g filter="url(#mottle)"><g filter="url(#ragS)"><rect x="92" y="76" width="136" height="46" fill="#2b0a22"/></g></g>
-    <g filter="url(#mottle)"><g filter="url(#ragS)"><path d="M72 200 L84 154 L236 154 L248 200 Z" fill="#ff99c7"/></g></g>
+    <g filter="url(#ragS)"><rect x="92" y="76" width="136" height="46" fill="#2b0a22"/></g>
+    <g filter="url(#ragS)"><path d="M72 200 L84 154 L236 154 L248 200 Z" fill="#ff99c7"/></g>
     <circle cx="112" cy="180" r="5" fill="#2b0a22"/><circle cx="208" cy="180" r="5" fill="#2b0a22"/>`;
   return bakeCanvas(tape.querySelector('canvas.tape-art'), content, [-6, -6, 332, 216], 3);
 }
@@ -178,7 +178,7 @@ export class StartButton {
       </svg><canvas class="full" aria-hidden="true"></canvas>`,
     );
     // the ready patch (torn, white) is baked; the loading grain stays live (it only runs while loading)
-    bakeCanvas(btn.querySelector('canvas.full'), `<g filter="url(#mottle)"><g filter="url(#ragS)"><path d="${d}" fill="#fff"/></g></g>`, [0, 0, 260, 90], 4);
+    bakeCanvas(btn.querySelector('canvas.full'), `<g filter="url(#ragS)"><path d="${d}" fill="#fff"/></g>`, [0, 0, 260, 90], 4);
     this.stops = btn.querySelectorAll('stop');
     this.lab = btn.querySelector('.lab');
     this.set(0, 'загрузка 0%');

@@ -273,7 +273,14 @@ def van():
     v.paint.loft([rsection(*s) for s in st])
     gl = v.dk("glass")
     # windscreen on the nose slope + side cab windows + small rear door windows
-    gl.quad([(-0.88, 2.87, 1.32), (-0.84, 2.47, 1.9), (0.84, 2.47, 1.9), (0.88, 2.87, 1.32)], keep=True)  # (outward winding)
+    # it lies on the slope between the sections at y 2.45 and 2.85, lifted 2 cm off it along the slope's
+    # normal (it used to sit a centimetre or two under the paint, so the van had no windscreen)
+    (ya, za), (yb, zb) = (st[3][0], st[3][3]), (st[4][0], st[4][3])
+    ln = math.hypot(yb - ya, zb - za)
+    ny, nz = -(zb - za) / ln * 0.02, (yb - ya) / ln * 0.02
+    on = lambda f: (ya + (yb - ya) * f + ny, za + (zb - za) * f + nz)
+    (yt, zt), (yw, zw) = on(0.06), on(0.94)
+    gl.quad([(-0.86, yw, zw), (-0.82, yt, zt), (0.82, yt, zt), (0.86, yw, zw)], keep=True)  # (outward winding)
     for sx in (-1, 1):
         v.rbox(gl, (0.02, 1.0, 0.55), (sx * 1.055, 1.95, 1.55), r=0.03)
         v.rbox(gl, (0.02, 1.6, 0.4), (sx * 1.055, -1.6, 1.62), r=0.03)  # rear side windows

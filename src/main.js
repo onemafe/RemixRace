@@ -11,7 +11,7 @@ import { World } from './world/World.js';
 import { makePlayerCar, makeShadowMaterial, neon } from './world/Factories.js';
 import { CameraRig } from './camera/CameraRig.js';
 import { Cinema } from './fx/Cinema.js';
-import { Traffic, liftRecords } from './traffic/Traffic.js';
+import { Traffic, routeRecords } from './traffic/Traffic.js';
 import { BassRoll } from './traffic/BassRoll.js';
 import { LightTrails } from './fx/LightTrails.js';
 import { createGradePass } from './render/GradePass.js';
@@ -104,10 +104,11 @@ let debug = null;
 
 const bassRoll = new BassRoll(scene, map);
 const heli = new HeliChase(scene, map);
-// traffic keeps clear of the bass line and, in the helicopter's show, of its beam; of the pink car's
-// lane while she drives off ahead and of the middle lane in the dolly zoom
-const traffic = new Traffic(scene, map, world.mats, bassRoll, (lane, b) => heli.beamBusy(lane, b), PINK_CLEAR);
-liftRecords(map, traffic.vehicles, bassRoll.items); // the records on the ramps' rides go up with them
+// traffic keeps clear, in the helicopter's show, of its beam; of the pink car's lane while she drives
+// off ahead and of the middle lane in the dolly zoom
+const traffic = new Traffic(scene, map, world.mats, (lane, b) => heli.beamBusy(lane, b), PINK_CLEAR);
+// then the records find their lanes through it (onto the rides and into the beam where they can)
+routeRecords(map, traffic.vehicles, bassRoll.items, (b) => heli.beamLanes(b)?.[0] ?? null);
 const trails = new LightTrails(scene);
 const rain = new RainStreaks(scene);
 const _wq = new THREE.Quaternion();

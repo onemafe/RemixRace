@@ -1,12 +1,12 @@
 // The bass line as collectible vinyl records. One record per bass note (a chain of records for long
-// notes), lane by pitch, placed where we will be when the note sounds. Records spin like coins and
+// notes), placed where we will be when the note sounds. Their lanes follow the traffic: routed through
+// it (Traffic.js routeRecords), the pitch lane where the road allows (the root runs down the middle, the
+// riff swings around it), never into a car, with lane changes we can make, onto the rides. Records spin like coins and
 // bob on the beat. Catching one is pure reward, never a penalty:
 //   - the record pops up and flies into the car, a pink ring bursts across the asphalt,
 //   - the bass of that note hits a little harder (bass layer briefly above its original level),
 //   - consecutive catches grow the long-exposure light trails behind the car (streak).
-// Traffic is generated so that it never sits on the bass line (see busy()).
-// Ramps sit on the bass line (Traffic.js): the records met while we'd be up on one or flying off it are
-// lifted there (liftRecords sets their y) and caught at the height we fly / ride at. Missing one of
+// The records met while we'd be up on a ride or flying off it are lifted there (liftRecords sets their y) and caught at the height we fly / ride at. Missing one of
 // those doesn't cut the streak (you only get them if you take the ride), nor does flying over one.
 import * as THREE from 'three';
 import { bendMaterial } from '../render/bend.js';
@@ -17,7 +17,7 @@ import { ch } from '../theme.js';
 import { whiteAlphaTexture } from '../render/canvasTex.js';
 import { sendInstances } from '../render/sendInstances.js';
 
-// pitch class -> lane: the root (C#) runs down the middle, the riff swings around it
+// pitch class -> lane (the records' preferred lane): the root (C#) runs down the middle, the riff swings around it
 const PC_LANE = { 1: 2, 3: 1, 4: 1, 5: 1, 6: 3, 7: 3, 8: 0, 9: 0, 10: 4, 11: 4, 0: 4, 2: 2 };
 export const laneOfBass = (m) => PC_LANE[((m % 12) + 12) % 12];
 
@@ -43,11 +43,12 @@ export class BassRoll {
     });
     // records
     this.items = [];
-    for (const n of this.notes) {
+    // lane / x: the pitch lane until routeRecords gives them their lanes through the traffic
+    this.notes.forEach((n, note) => {
       const L = n.s1 - n.s0;
       const k = Math.max(1, Math.round(L / SPACING));
-      for (let j = 0; j < k; j++) this.items.push({ s: n.s0 + ((j + 0.5) * L) / k, lane: n.lane, x: laneX(n.lane) });
-    }
+      for (let j = 0; j < k; j++) this.items.push({ s: n.s0 + ((j + 0.5) * L) / k, note, pitch: n.lane, lane: n.lane, x: laneX(n.lane) });
+    });
     this.state = new Uint8Array(this.items.length); // 0 ahead, 1 caught, 2 missed
     this.tCaught = new Float32Array(this.items.length);
     this.firstT = this.notes.length ? this.notes[0].t0 : 0;
@@ -101,15 +102,6 @@ export class BassRoll {
     this._pink = ch.accent; // live theme channels (read only)
     this._soft = ch.accentSoft;
     this._white = new THREE.Color(0xfff2f8);
-  }
-
-  // is a bass note sitting in this lane around this beat? (traffic keeps out of it)
-  busy(lane, beat, before = 0.6, after = 0.9) {
-    for (const n of this.notes) {
-      if (n.b > beat + after) break;
-      if (n.lane === lane && n.b + n.d > beat - before) return true;
-    }
-    return false;
   }
 
   // bass layer level for the mixer: 1 = as in the original, a short boost after each catch

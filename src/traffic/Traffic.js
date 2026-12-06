@@ -10,15 +10,16 @@
 // crash. Vehicles have a height profile, so we can ride on anything we land on, roofs included.
 // Dance: in drop 2 and the peak, on every bar downbeat all non-row vehicles shift one lane together
 // (right, back, left, back) so the whole traffic sways with the bars.
-// The bass line is painted on the road (BassRoll); traffic never sits on it, so following the bass
-// line is always a clean path. Ramps are the exception: they go where the bass line is, and the records
-// they're over are lifted onto the ride (up the ramp, along the jump), so a jump catches the bass too. Every vehicle moves forward at half our speed and its position is a
+// The traffic is laid out first, as clean patterns; the bass records (BassRoll) come after it: they
+// keep the bass notes' timing, and their lanes are routed through the traffic (routeRecords), so
+// following the records is always a clean path, never into a car, with lane changes we can make and
+// onto the rides (up the ramp, along the jump, on a deck or roof). Every vehicle moves forward at a share of our speed and its position is a
 // pure function of song time. Overtaken vehicles light up pink; hitting one muffles the music.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bendMaterial } from '../render/bend.js';
 import { glowMat, makeShadowMaterial, crease, CREASE } from '../world/Factories.js';
-import { LANES, laneX, AHEAD, BEHIND, hash } from '../world/road.js';
+import { LANES, LANE_W, laneX, AHEAD, BEHIND, hash } from '../world/road.js';
 import { SPECIAL, PROFILE, surfaceAt, buildSpecialModels, PARTY_CONES, JUMP_G } from './SpecialCars.js';
 import { ch } from '../theme.js';
 import { sendInstances } from '../render/sendInstances.js';
@@ -43,7 +44,7 @@ const TYPES = {
 //          its roof (chainBeat); we roll off its front
 //   side : a plain truck in the next lane, faster than the carrier, alongside as we ride its deck (roof about level):
 //          swerve over onto it and drop off its front instead
-// Their lane is picked by the bass line (most records along the ride, see liftScore)
+// Their lane: one of the PREF order that's free of the others (the records are routed onto them later)
 const SPECIALS = [
   // ramps (mound / tow / carrier) every 2-4 bars, a party car now and then in between; none in the
   // tunnel's ceiling, while the pink car is with us (212-248) or in the build-up into drop 2. Just two
@@ -55,9 +56,8 @@ const SPECIALS = [
   [140, 'tow'],
   [152, 'mound'],
   [162, 'party'],
-  [172, 'mound'],
-  [178, 'carrier', null, 'side'],
-  [186, 'tow', 'truck'], // under the sea cliff, right before the bridge: tow truck -> truck roof
+  // two combos, well apart (not three in a row): end of drop 1, then up the bridge hump
+  [172, 'tow', 'truck'], // tow truck -> truck roof
   [200, 'carrier', null, 'side'], // the break: up the bridge hump
   [207, 'party'],
   [266, 'carrier'], // drop 2 downtown
@@ -87,7 +87,6 @@ const CHAIN_GAP = 1.2;
 const SIDE_SELF = 0.92;
 const SIDE_DECK = 7;
 const SIDE_REAR = 1;
-const NUDGE = [0, -0.5, 0.5, -1, 1, -1.5, 1.5, -2, 2]; // beats a ramp may move to sit under the bass line
 const SAME_LANE = 12; // beats: specials this close to each other go into different lanes
 const BODY_SPECIAL = { carrier: new THREE.Color(0xe4e6f0), tow: new THREE.Color(0xf2c14e), mound: new THREE.Color(1, 1, 1), party: new THREE.Color(0xb3262f) }; // party: cherry red
 
@@ -301,16 +300,142 @@ export function liftRecords(map, V, items) {
   }
 }
 
+// ---- the records' lanes, routed through the traffic. Each record keeps its bass note's time; its lane
+// is the cheapest path over all records (dynamic programming, lane by lane):
+//   - never where a car is when we pass the record, and from one record to the next a way that hits
+//     nothing: a lane change needs a moment when the lanes it crosses are free, done at a steering
+//     speed we can manage; a ramp is entered from behind only, a truck's roof only from above
+//   - few lane changes (none inside one long note if it can be helped), small ones
+//   - a soft pull towards the note's pitch lane (the riff still swings the line about)
+//   - onto the rides (the records there go up with them, liftRecords) and into the helicopter's beam
+const STEER = 13 * 0.7; // m/s sideways we ask of the player (Player.js KEY_SPEED, with room to spare)
+const CATCH_X = 1.7; // m: how far off a record we still catch it (BassRoll)
+const CLEAR_U = CAR_HALF_L + 1.2; // our centre this close behind a vehicle's rear (or past its front): too close
+const CLEAR_PAD = 0.3; // s more around each vehicle: no threading through a tight gap (inside a convoy)
+const R_PITCH = 0.45; // per lane away from the pitch lane
+const R_SWITCH = 0.5; // a lane change
+const R_LANE = 0.3; // per lane crossed
+const R_NOTE = 1; // a lane change inside one note's chain of records
+const R_LIFT = 1.2; // a record up on a ride (bonus)
+const R_BEAM = 0.25; // a record in the beam's lane (bonus)
+const R_STUCK = 50; // no clean way at all (shouldn't happen): the least bad one
+
+// items: BassRoll's records [{ s, b, note, pitch }] -> sets lane, x (and y on the rides)
+// beamLane(beat): the lane the helicopter's beam is on, or null
+export function routeRecords(map, V, items, beamLane = () => null) {
+  if (!items.length) return;
+  const rides = V.filter(isRide).map((v) => [v, liftOf(map, v, v.next ? v.next.h : 0)]);
+  // where each vehicle is in our way: in its (final) lane over the edit times [t0, t1]; a ramp from
+  // its foot on (from behind it's a way up, not a crash)
+  const spans = Array.from({ length: LANES }, () => []);
+  for (const v of V) {
+    if (v.endCar) continue;
+    const ramp = !!PROFILE[v.type];
+    const t0 = editTimeAtU(map, v, ramp ? 0 : -CLEAR_U);
+    const t1 = editTimeAtU(map, v, v.L + CLEAR_U);
+    if (t0 === null || t1 === null) continue;
+    const lane = v.moves.length ? v.moves[v.moves.length - 1].to : v.lane0;
+    spans[lane].push({ v, t0: t0 - (ramp ? 0 : CLEAR_PAD), t1: t1 + CLEAR_PAD, ramp });
+  }
+  // is the lane free from a to b (we're in it from a on)? A ramp whose foot we reach after a is fine
+  // (we drive up it), one already beside us at a is not; skip: the vehicles we're riding on
+  const clear = (lane, a, b, s1 = null, s2 = null) => {
+    for (const sp of spans[lane]) {
+      if (sp.t0 > b || sp.t1 < a || sp.v === s1 || sp.v === s2) continue;
+      if (sp.ramp && sp.t0 >= a) continue;
+      return false;
+    }
+    return true;
+  };
+
+  const n = items.length;
+  const ts = items.map((it) => editTimeAtS(map, it.s));
+  // lift[i][l]: the ride that carries the record i if it's in lane l (null: on the road)
+  const lift = ts.map((t) => {
+    const r = new Array(LANES).fill(null);
+    for (const [v, L] of rides) {
+      if (Math.abs(v.tbs - t) > 20) continue;
+      const h = rideHeight(map, v, t, L);
+      if (h !== null && h > 0.05 && (!r[v.lane0] || h > r[v.lane0].h0)) r[v.lane0] = { v, h0: h };
+    }
+    return r.map((x) => x && x.v);
+  });
+  const stateCost = (i, l) => {
+    const it = items[i];
+    let c = R_PITCH * Math.abs(l - it.pitch);
+    if (lift[i][l]) c -= R_LIFT;
+    else if (!clear(l, ts[i], ts[i])) c += R_STUCK; // in a car
+    if (beamLane(map.beatAt(map.songTime(ts[i]))) === l) c -= R_BEAM;
+    return c;
+  };
+  // can we get from record i-1 in lane a to record i in lane b without hitting anything?
+  const canGo = (i, a, b) => {
+    const t1 = ts[i - 1];
+    const t2 = ts[i];
+    const wa = lift[i - 1][a];
+    const wb = lift[i][b];
+    const travel = Math.max(0, Math.abs(a - b) * LANE_W - CATCH_X) / STEER;
+    if (wb && !PROFILE[wb.type] && !wa) return false; // up on a truck's roof only from a deck or a jump
+    if (wa && wb) return t1 + travel <= t2; // up there we're over everything
+    const roof = wb && !PROFILE[wb.type] ? wb : null;
+    if (a === b) return clear(a, t1, t2, wa, roof);
+    // a moment [x, x + travel] for the lane change
+    const last = t2 - travel;
+    if (last < t1) return false;
+    for (let k = 0; k <= 6; k++) {
+      const x = t1 + ((last - t1) * k) / 6;
+      const mid = x + travel / 2;
+      if (!clear(a, t1, mid, wa) || !clear(b, mid, t2, wa, roof)) continue;
+      let ok = true;
+      for (let l = Math.min(a, b) + 1; ok && l < Math.max(a, b); l++) ok = clear(l, x, x + travel, wa);
+      if (ok) return true;
+    }
+    return false;
+  };
+
+  const cost = new Float64Array(LANES);
+  const next = new Float64Array(LANES);
+  const back = items.map(() => new Int8Array(LANES));
+  for (let l = 0; l < LANES; l++) cost[l] = stateCost(0, l);
+  for (let i = 1; i < n; i++) {
+    const sameNote = items[i].note === items[i - 1].note;
+    for (let b = 0; b < LANES; b++) {
+      let best = Infinity;
+      for (let a = 0; a < LANES; a++) {
+        let c = cost[a];
+        if (a !== b) c += R_SWITCH + R_LANE * Math.abs(a - b) + (sameNote ? R_NOTE : 0);
+        if (c >= best) continue;
+        if (!canGo(i, a, b)) c += R_STUCK;
+        if (c < best) {
+          best = c;
+          back[i][b] = a;
+        }
+      }
+      next[b] = best + stateCost(i, b);
+    }
+    cost.set(next);
+  }
+  let l = 0;
+  for (let k = 1; k < LANES; k++) if (cost[k] < cost[l]) l = k;
+  for (let i = n - 1; i >= 0; i--) {
+    items[i].lane = l;
+    items[i].x = laneX(l);
+    l = back[i][l];
+  }
+  liftRecords(map, V, items);
+}
+
 // Each vehicle gets a precomputed list of lane changes. Rules:
 //   - nothing changes lane in the last MIN_LEAD beats before we reach it (no cutting in front of us)
-//   - the lane it ends up in when we reach it must be off the bass line; moves that would end there
-//     are dropped (the car simply stays where it was)
-//   - `avoid(lane, beat)` keeps more lanes clear the same way (the helicopter's beam in its show)
+//   - `avoid(lane, beat)`: the lane it ends up in when we reach it must not be one of these (the
+//     helicopter's beam in its show); moves that would end there are dropped (the car simply stays
+//     where it was)
+//   - nothing minds the bass line: the records are routed through the traffic afterwards (routeRecords)
 //   - `clear`: [{ lane, b0, b1 }]: nothing met between those beats is in that lane at any point (the
 //     middle lane in the dolly zoom, the pink car's lane while she drives off ahead)
-export function buildVehicles(map, roll, avoid = () => false, clear = []) {
+export function buildVehicles(map, avoid = () => false, clear = []) {
   const V = [];
-  const free = (lane, beat) => lane >= 0 && lane < LANES && !roll.busy(lane, beat) && !avoid(lane, beat);
+  const free = (lane, beat) => lane >= 0 && lane < LANES && !avoid(lane, beat);
   const danceOn = (bar) => DANCE_SECTIONS.has(map.sectionAtBeat(bar * 4).id);
   const add = (o) => {
     // o: { b (meeting beat), lane, lane2?, change? (beat), kind, type, flash (beats) }
@@ -331,7 +456,7 @@ export function buildVehicles(map, roll, avoid = () => false, clear = []) {
       moves.pop();
       lane = moves.length ? moves[moves.length - 1].to : o.lane;
     }
-    if (!(o.onBass ? lane >= 0 && lane < LANES && !avoid(lane, o.b) : free(lane, o.b))) return;
+    if (!free(lane, o.b)) return;
     if (map.inCut(o.b)) return; // short edit: we never reach it
 
     const T = TYPES[o.type || 'car'];
@@ -384,9 +509,9 @@ export function buildVehicles(map, roll, avoid = () => false, clear = []) {
     for (let bar = fromBar, k = 0; bar < toBar; bar += every, k++) P[cycle[k % cycle.length]](bar * 4, bar);
   };
   plan(20, 32, 2, ['zigzag', 'single', 'pair']); // groove: light warm-up, no bass yet
-  plan(21, 32, 2, ['single']); // (and a lone car in between)
+  plan(21, 32, 4, ['single']); // (and a lone car in between, every other time)
   plan(32, 48, 2, ['changer', 'convoy', 'pair', 'zigzag']); // drop 1: room to breathe and follow the bass
-  plan(35, 48, 4, ['single']);
+  plan(35, 48, 8, ['single']);
   // break (the bridge): calm cars up the hump (a pattern per bar plus a lone car on beat 3, still
   // lighter than the drops), none while the pink car is with us (bars 53-61), then a few more on
   // the way down
@@ -397,90 +522,57 @@ export function buildVehicles(map, roll, avoid = () => false, clear = []) {
   // a row on the downbeat + a swerver), and the beam's lanes are kept clear (avoid), so we can stay
   // in the spotlight without weaving through cars
   plan(64, 88, 1, ['row', 'changer', 'single', 'pair', 'single', 'changer']);
-  for (let bar = 65; bar < 88; bar += 2) P.single(bar * 4 + 2, bar + 60); // now and then a lone car on beat 3
+  for (let bar = 65; bar < 88; bar += 4) P.single(bar * 4 + 2, bar + 60); // now and then a lone car on beat 3
   plan(97, 105, 2, ['single', 'changer', 'pair', 'single']); // outro: slower, until we head for the lot
-  plan(98, 104, 2, ['single']);
+  plan(98, 104, 4, ['single']);
   for (let bar = 88; bar < 96; bar++) {
     P.row(bar * 4, bar);
     P.changer(bar * 4 - 2, bar + 11); // swerves on beat 3 of the previous bar, met on beat 2
   }
 
-  // specials: a ramp goes into the lane where the bass records run along its ride and jump (the most
-  // records, the ones in the air counting double), a party car off the bass line; ties alternate the
-  // sides of the road. Their lane is cleared of other traffic around them and ahead (where we ride the
-  // deck or come down from the jump)
+  // specials: each on its beat, in the first lane of its PREF order that's free (ties alternate the
+  // sides of the road); a carrier with a truck alongside where the truck fits into a lane next to it.
+  // Their lane is cleared of other traffic around them and ahead (where we ride the deck or come down
+  // from the jump). The records are routed onto them afterwards (routeRecords)
   const specials = [];
   const PREF = [1, 3, 0, 4, 2, 3, 1, 4, 0, 2];
-  const recs = roll.items.filter((it) => it.lane >= 0).map((it) => ({ lane: it.lane, ts: editTimeAtS(map, it.s) }));
-  const liftScore = (v, lane, nextH = 0) => {
-    const L = liftOf(map, v, nextH);
-    let n = 0;
-    for (const r of recs) {
-      if (r.lane !== lane || Math.abs(r.ts - v.tbs) > 20) continue;
-      const h = rideHeight(map, v, r.ts, L);
-      if (h !== null && h > 0.05) n += L.tsL !== null && r.ts > L.tsL ? 2 : 1;
-    }
-    return n;
-  };
   const inRoad = (l) => l >= 0 && l < LANES;
   // a lane another special (or a ride truck) took: within SAME_LANE beats, or anywhere they'd drive
   // into each other while we watch (a slow one is on screen long before we meet it)
   const G = editGrid(map);
   const taken = (lane, w) => specials.some((sp) => sp.lane0 === lane && (Math.abs(sp.b - w.b) < SAME_LANE || overlap(G, sp, w)));
-  SPECIALS.forEach(([b0, type, then, side], i) => {
+  SPECIALS.forEach(([b, type, then, side], i) => {
+    if (map.inCut(b)) return;
     const self = then ? CHAIN_SELF : undefined; // a chain: both at the same share of our speed
     const start = PREF[i % PREF.length];
     const order = [];
     for (let k = 0; k < LANES; k++) order.push((start + (k % 2 ? -1 : 1) * Math.ceil(k / 2) + LANES) % LANES);
-    // candidates [score, b, lane, probe, b2]: a ramp may move a little to sit under more of the bass
-    // line; a party car stays on its beat, off the bass line
-    let best = null;
-    for (const off of type === 'party' ? [0] : NUDGE) {
-      const b = b0 + off;
-      if (map.inCut(b)) continue;
-      const probe = { b, type, L: TYPES[type].L, ...motion(map, b, self ?? TYPES[type].self ?? SELF_SPEED) };
-      // where the second one of a chain goes doesn't depend on the lane
-      const b2 = then ? chainBeat(map, probe, then) : null;
-      if (then && b2 === null) continue;
-      const next = then ? { b: b2, type: then, L: TYPES[then].L, ...motion(map, b2, 0, probe) } : null;
-      // a carrier with a truck alongside: only where the truck fits into a lane next to it
-      const bs = side ? sideBeat(map, probe) : null;
-      const truck = bs !== null ? { b: bs, type: 'truck', L: TYPES.truck.L, ...motion(map, bs, SIDE_SELF) } : null;
-      const sideLanes = (lane) =>
-        [lane + 1, lane - 1].filter((l) => inRoad(l) && !avoid(l, b) && !avoid(l, bs) && !taken(l, truck));
-      for (const lane of order) {
-        if (avoid(lane, b) || taken(lane, probe) || (next && (avoid(lane, b2) || taken(lane, next)))) continue;
-        let sc = type === 'party' ? 0 : liftScore(probe, lane, then ? TYPES[then].h : 0);
-        if (next) sc += liftScore(next, lane); // (its roof)
-        const offBass = !roll.busy(lane, b, 1, 1) && (b2 === null || !roll.busy(lane, b2, 1, 1));
-        if (sc === 0 && !offBass) continue; // on the bass line only to lift its records
-        const rank = sc + (truck && sideLanes(lane).length ? 1000 : 0);
-        if (!best || rank > best[0]) best = [rank, b, lane, probe, b2];
-      }
-    }
-    if (!best) return;
-    const [, b, lane, probe, b2] = best;
-    const v = add({ b, lane, kind: type === 'party' ? 'show' : 'ramp', type, self, onBass: true });
+    const probe = { b, type, L: TYPES[type].L, ...motion(map, b, self ?? TYPES[type].self ?? SELF_SPEED) };
+    // where the second one of a chain goes doesn't depend on the lane (none if it can't be reached)
+    const b2 = then ? chainBeat(map, probe, then) : null;
+    const next = b2 !== null ? { b: b2, type: then, L: TYPES[then].L, ...motion(map, b2, 0, probe) } : null;
+    const bs = side ? sideBeat(map, probe) : null;
+    const truck = bs !== null ? { b: bs, type: 'truck', L: TYPES.truck.L, ...motion(map, bs, SIDE_SELF) } : null;
+    const sideLanes = (lane) =>
+      truck ? [lane + 1, lane - 1].filter((l) => inRoad(l) && !avoid(l, b) && !avoid(l, bs) && !taken(l, truck)) : [];
+    const fits = order.filter((lane) => !avoid(lane, b) && !taken(lane, probe) && !(next && (avoid(lane, b2) || taken(lane, next))));
+    const lane = fits.find((l) => sideLanes(l).length) ?? fits[0];
+    if (lane === undefined) return;
+    const v = add({ b, lane, kind: type === 'party' ? 'show' : 'ramp', type, self });
     if (!v) return;
     specials.push(v);
-    if (b2 !== null) {
-      const w = add({ b: b2, lane, kind: 'ride', type: then, like: probe, ride: true, onBass: true });
+    if (next) {
+      const w = add({ b: b2, lane, kind: 'ride', type: then, like: probe, ride: true });
       if (w) {
         v.next = w;
         specials.push(w);
       }
     }
-    if (side) {
-      const bs = sideBeat(map, v);
-      const truck = bs !== null && { b: bs, type: 'truck', L: TYPES.truck.L, ...motion(map, bs, SIDE_SELF) };
-      const sides = truck ? [lane + 1, lane - 1].filter((l) => inRoad(l) && !avoid(l, b) && !avoid(l, bs) && !taken(l, truck)) : [];
-      sides.sort((x, y) => liftScore(truck, y) - liftScore(truck, x)); // (more records on its roof)
-      for (const sl of sides) {
-        const w = add({ b: bs, lane: sl, kind: 'ride', type: 'truck', self: SIDE_SELF, ride: true, onBass: true });
-        if (w) {
-          specials.push(w);
-          break;
-        }
+    for (const sl of sideLanes(lane)) {
+      const w = add({ b: bs, lane: sl, kind: 'ride', type: 'truck', self: SIDE_SELF, ride: true });
+      if (w) {
+        specials.push(w);
+        break;
       }
     }
   });
@@ -597,9 +689,9 @@ function dropClashes(map, V) {
 }
 
 export class Traffic {
-  constructor(scene, map, mats, roll, avoid, clear) {
+  constructor(scene, map, mats, avoid, clear) {
     this.map = map;
-    this.vehicles = buildVehicles(map, roll, avoid, clear);
+    this.vehicles = buildVehicles(map, avoid, clear);
     this._flow0 = this.vehicles.findIndex((v) => v.flow);
     this.state = new Uint8Array(this.vehicles.length); // 0 ahead, 1 passed, 2 hit
     this.tEvent = new Float32Array(this.vehicles.length);

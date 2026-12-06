@@ -172,7 +172,24 @@ export function makeEndLot(mats, PARK_X, map) {
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(10, 3.9), signMat);
   sign.position.set(fx(1), D0.h + 2.6, front - 1.5);
   lot.add(sign);
-  for (const dx of [-3.5, 3.5]) box(roof, 0.15, 2.2, 0.15, fx(1 + dx), D0.h + 1.2, front - 1.6);
+  // its steel frame: two posts from the roof to the top of the lettering, a raceway behind each line for the
+  // letters to sit on, a base beam, and raked braces back to the roof (the letters used to hang in the air
+  // over two short stubs)
+  const frame = std({ color: 0x55525e, roughness: 0.55, metalness: 0.5 });
+  const SX = fx(1), SZ = front - 1.62, RY = D0.h + 0.33;
+  const lineY = (py) => sign.position.y + 3.9 * (0.5 - py / 400); // a text line's y in the 400 px canvas
+  const PX = 3.2, TOP = lineY(120) + 0.7;
+  for (const s of [-1, 1]) {
+    const x = SX + s * PX;
+    box(frame, 0.2, TOP - RY, 0.2, x, (RY + TOP) / 2, SZ); // post
+    box(frame, 0.5, 0.06, 0.5, x, RY + 0.03, SZ); // base plate
+    const top = { y: lineY(120) - 0.3, z: SZ }, foot = { y: RY, z: SZ - 2.6 };
+    const dy = top.y - foot.y, dz = top.z - foot.z;
+    box(frame, 0.12, Math.hypot(dy, dz), 0.12, x, (top.y + foot.y) / 2, (top.z + foot.z) / 2).rotation.x = Math.atan2(dz, dy); // brace
+    box(frame, 0.4, 0.06, 0.4, x, RY + 0.03, foot.z);
+  }
+  for (const py of [120, 290]) box(frame, 2 * PX, 0.22, 0.14, SX, lineY(py), SZ); // raceways
+  box(frame, 2 * PX + 0.2, 0.18, 0.18, SX, RY + 0.45, SZ); // base beam
   // pole sign by the road, readable on the way in
   const poleTex = neonText([
     ['DINER', 110, 120, 'accent', '900 120px "Segoe UI", system-ui, sans-serif'],

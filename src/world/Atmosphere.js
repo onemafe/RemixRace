@@ -12,6 +12,10 @@ import { toonUniforms } from '../render/toon.js';
 const C = (hex) => new THREE.Color(hex);
 
 // Sky keyframes by beat, one set per light theme (src/theme.js); the sky is the crossfade of both.
+// The dawn: over the city (the peak, its fireworks) the sky only drifts on from the blue hour (352..384);
+// it brightens from the city's edge (384, out onto the beach road) in one long ramp that lands as the
+// end card comes up (457 = edit beat 345), then pales a little more to the end. (It used to brighten
+// fastest right at the city's edge, the 352..420 ramp at its steepest there: a quick flare.)
 // pink: a deep-blue night with a mauve glow low on the horizon (the toon reference: blue sky, clouds lit
 //       pink), then the pink dawn
 const PINK_KEYS = [
@@ -20,7 +24,8 @@ const PINK_KEYS = [
   { b: 192, top: 0x070c30, mid: 0x222a66, hor: 0x7a4a86, hemiS: 0x6a6cb0, hemiG: 0x140a14, hemiI: 0.7, key: 0xc8bce8, keyI: 0.08, stars: 0.85 },
   { b: 256, top: 0x0c1544, mid: 0x34337a, hor: 0xd8608e, hemiS: 0x8070c0, hemiG: 0x1c0c18, hemiI: 0.75, key: 0xffb8d0, keyI: 0.12, stars: 0.6 },
   { b: 352, top: 0x253a86, mid: 0x8656a6, hor: 0xff9466, hemiS: 0xb08cff, hemiG: 0x2a1424, hemiI: 0.8, key: 0xffc49a, keyI: 0.7, stars: 0.25 },
-  { b: 420, top: 0x4f95dc, mid: 0xe7a6bd, hor: 0xffcf86, hemiS: 0xa8ccff, hemiG: 0x3a2630, hemiI: 1.05, key: 0xffd6a6, keyI: 1.2, stars: 0 },
+  { b: 384, top: 0x2d4c97, mid: 0x9966ab, hor: 0xffa06c, hemiS: 0xae99ff, hemiG: 0x2d1826, hemiI: 0.85, key: 0xffc89c, keyI: 0.8, stars: 0.2 },
+  { b: 457, top: 0x4f95dc, mid: 0xe7a6bd, hor: 0xffcf86, hemiS: 0xa8ccff, hemiG: 0x3a2630, hemiI: 1.05, key: 0xffd6a6, keyI: 1.2, stars: 0 },
   { b: 520, top: 0x67b2ee, mid: 0xf6c9c2, hor: 0xffecbe, hemiS: 0xb8d8ff, hemiG: 0x40302c, hemiI: 1.15, key: 0xffe2b8, keyI: 1.35, stars: 0 },
 ];
 // warm: a plain deep-blue night, a faint orange town glow low on the horizon, then a peach dawn
@@ -30,7 +35,8 @@ const WARM_KEYS = [
   { b: 192, top: 0x050a1c, mid: 0x18244a, hor: 0x5a4458, hemiS: 0x6a74a0, hemiG: 0x160e08, hemiI: 0.7, key: 0xd0c8d8, keyI: 0.08, stars: 0.85 },
   { b: 256, top: 0x0a1230, mid: 0x26305a, hor: 0x9a5a48, hemiS: 0x7a80a8, hemiG: 0x1c1008, hemiI: 0.75, key: 0xffc8a0, keyI: 0.12, stars: 0.6 },
   { b: 352, top: 0x22386e, mid: 0x7a6a8a, hor: 0xffa060, hemiS: 0xa898b8, hemiG: 0x2a180c, hemiI: 0.8, key: 0xffc49a, keyI: 0.7, stars: 0.25 },
-  { b: 420, top: 0x4f8fd0, mid: 0xe0b0a0, hor: 0xffcf86, hemiS: 0xa8c4e8, hemiG: 0x3a2818, hemiI: 1.05, key: 0xffd6a6, keyI: 1.2, stars: 0 },
+  { b: 384, top: 0x2b4982, mid: 0x8e788e, hor: 0xffa968, hemiS: 0xa8a1c2, hemiG: 0x2d1b0e, hemiI: 0.85, key: 0xffc89c, keyI: 0.8, stars: 0.2 },
+  { b: 457, top: 0x4f8fd0, mid: 0xe0b0a0, hor: 0xffcf86, hemiS: 0xa8c4e8, hemiG: 0x3a2818, hemiI: 1.05, key: 0xffd6a6, keyI: 1.2, stars: 0 },
   { b: 520, top: 0x67b2ee, mid: 0xf2d0b8, hor: 0xffecbe, hemiS: 0xb8d8ff, hemiG: 0x40302c, hemiI: 1.15, key: 0xffe2b8, keyI: 1.35, stars: 0 },
 ];
 const prep = (keys) => keys.map((k) => ({ ...k, top: C(k.top), mid: C(k.mid), hor: C(k.hor), hemiS: C(k.hemiS), hemiG: C(k.hemiG), key: C(k.key) }));
@@ -72,12 +78,15 @@ function biomeColors(id) {
 }
 
 const MOON = { az0: -0.16, el0: 0.2, az1: 0.5, el1: -0.07, b1: 400 }; // drifts right and sets
-const SUN = { az: -0.3, el0: -0.12, el1: 0.13, b0: 320, b1: 511 }; // rises over the sea (left)
+// rises over the sea (left), in step with the sky's dawn ramp: it clears the horizon (sunUp, which
+// lights the scene) from the city's edge (384) to the end card (~457); b1 lies past the song's end
+// (511), where it stands at about el1
+const SUN = { az: -0.3, el0: -0.12, el1: 0.13, b0: 378, b1: 518 };
 const R = 780;
 // the sky's key hands over from the moon (set by then) to the sun as the sun nears the horizon: a
 // crossfade over these sun elevations (rad), not a switch (the clouds flared up with sunlight at once
 // as we left the city, and the glints on the water jumped across)
-const HANDOVER = [-0.11, 0.06]; // (from the peak, still in the city, to well past the beach)
+const HANDOVER = [-0.11, 0.06]; // (from the city's edge to the lot)
 const GLINT_SUN = new THREE.Color(0xffd9a0);
 
 const tmp = {};

@@ -4,12 +4,16 @@
 //   In the outro the bars come back and, as the camera's final crane settles, the end card fades in
 //   (src/ui/Screens.js: the cassette, a link to the track, "Ещё раз"); the picture stays, no fade to
 //   black. On phones the bars only frame the intro, and deeper there (no bars in the outro; the vignette
-//   still closes in). As the bars open, the control is shown: on phones a short lesson, first the left
-//   half lights up with "Нажми для поворота налево" until the player has held it a moment after the
-//   kick (or 8 beats on), then the right half the same way; on computers a strip with the keys appears
-//   in the upper part of the screen for a few bars.
+//   still closes in). Once the bars are gone, the control is shown: on phones a short lesson, first the
+//   left half lights up with "Нажми для поворота налево" until the player has held it a moment (or 8
+//   beats on), then the right half the same way; on computers a strip with the keys appears in the
+//   upper part of the screen for a few bars.
 import { KICK_IN } from '../core/TrackMap.js';
 import { END_CARD, introBarsVh } from '../camera/CameraRig.js';
+
+// the bars snap open over this many beats from the kick; the control hint comes in after them
+const OPEN = 1.5;
+const HINT_AT = KICK_IN + OPEN;
 
 const ss = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -32,7 +36,7 @@ export class Cinema {
     this.keyHint = document.getElementById('keyHint');
     this.endEl = document.getElementById('endcard');
     this.endCard = 0; // the end card's opacity (main.js hides the pause button under it)
-    Object.assign(this, { step: 0, held: 0, stepAt: KICK_IN - 4 }); // the phone lesson (_lesson)
+    Object.assign(this, { step: 0, held: 0, stepAt: HINT_AT }); // the phone lesson (_lesson)
   }
 
   // pulse: the kick pulse (0..1); steer: the player's input (-1..1)
@@ -46,7 +50,7 @@ export class Cinema {
     // (the intro's height and phone depth: camera/CameraRig.js, whose camera keeps our car
     // above the bottom bar)
     let lb = introBarsVh(beat, this.phone);
-    lb *= 1 - ss(KICK_IN, KICK_IN + 1.5, beat);
+    lb *= 1 - ss(KICK_IN, KICK_IN + OPEN, beat);
     const S = (b) => this.map.S(b); // short edit: the outro ramp is squeezed, not cut
     if (!this.phone) lb = Math.max(lb, 11 * ss(S(400), S(430), S(beat)));
 
@@ -78,34 +82,34 @@ export class Cinema {
       this._lesson(beat, pulse, steer);
       return;
     }
-    // control hint: in over the last bar before the kick, full on the kick, gone 4 bars later
-    const h = ss(KICK_IN - 4, KICK_IN, beat) * (1 - ss(KICK_IN + 12, KICK_IN + 16, beat));
+    // control hint: in as the bars are gone (over a beat), up for 3 bars, gone over the 4th
+    const h = ss(HINT_AT, HINT_AT + 1, beat) * (1 - ss(HINT_AT + 12, HINT_AT + 16, beat));
     if (h !== this._h) {
       this._h = h;
       this.keyHint.style.opacity = h.toFixed(3);
     }
   }
 
-  // phones: the steering lesson. Step 0: the left half (in over the last bar before the kick), step 1:
-  // the right half, step 2: done. A step is passed once its side has been held for half a beat after
-  // the kick (the car only answers from the kick on), shown at least 1.5 beats; or after 8 beats.
+  // phones: the steering lesson. Step 0: the left half (in over a beat once the bars are gone), step 1:
+  // the right half, step 2: done. A step is passed once its side has been held for half a beat while
+  // shown, shown at least 1.5 beats; or after 8 beats.
   // Starts over on a restart or a seek back; a seek far past it skips it.
   _lesson(beat, pulse, steer) {
-    const T0 = KICK_IN - 4;
+    const T0 = HINT_AT;
     const last = this._lastB ?? beat;
     if (beat < T0 || beat < last - 1) Object.assign(this, { step: 0, held: 0, stepAt: T0 });
     if (beat > KICK_IN + 24 && this.step < 2) Object.assign(this, { step: 2, stepAt: -1e9 });
     const db = Math.max(0, beat - last);
     this._lastB = beat;
-    if (this.step < 2 && beat > KICK_IN) {
+    if (this.step < 2 && beat > T0) {
       const want = this.step === 0 ? -1 : 1;
       this.held = steer * want > 0.5 ? this.held + db : 0;
-      const shown = beat - Math.max(this.stepAt, KICK_IN);
+      const shown = beat - this.stepAt;
       if ((this.held > 0.5 && shown > 1.5) || shown > 8) Object.assign(this, { step: this.step + 1, stepAt: beat, held: 0 });
     }
     const s = this.step;
     const a = this.stepAt;
-    const l = s === 0 ? ss(T0, KICK_IN, beat) : s === 1 ? 1 - ss(a, a + 0.5, beat) : 0;
+    const l = s === 0 ? ss(T0, T0 + 1, beat) : s === 1 ? 1 - ss(a, a + 0.5, beat) : 0;
     const r = s === 1 ? ss(a, a + 0.5, beat) : s === 2 ? 1 - ss(a, a + 1, beat) : 0;
     // the lit side breathes with the kick, and glows full while it is held
     const idle = 0.75 + 0.25 * pulse;

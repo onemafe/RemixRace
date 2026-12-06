@@ -131,9 +131,19 @@ export function makeEndLot(mats, PARK_X, map) {
   box(stripe, D0.w + 0.12, 0.12, D0.d + 0.12, D0.x, 3.55, D0.z); // neon stripe round the body
   box(glowMat('second', 1), D0.w + 0.12, 0.08, D0.d + 0.12, D0.x, 3.3, D0.z);
   // window band with mullions + interior silhouettes against the warm light
+  // the entrance takes out one mullion: the glass stops at the mullions either side of it and the door
+  // stands in plain steel wall between them, in its own frame (it used to sit on the glass, crossed by a mullion)
   const winMat = glowMat(0xffd9a8, 1.2);
-  box(winMat, D0.w - 1.2, 1.4, 0.05, D0.x, 1.85, front + 0.01);
-  for (let k = 0; k <= 12; k++) box(steel, 0.12, 1.45, 0.08, fx(-D0.w / 2 + 0.6 + (k * (D0.w - 1.2)) / 12), 1.85, front + 0.03);
+  const DOOR = { x: -6.2, w: 1.5, h: 2.3 };
+  const winL = -D0.w / 2 + 0.6, winR = D0.w / 2 - 0.6;
+  const mull = (k) => winL + (k * (winR - winL)) / 12;
+  const gap = [12, -1];
+  for (let k = 0; k <= 12; k++) {
+    if (Math.abs(mull(k) - DOOR.x) < DOOR.w / 2 + 0.2) gap[0] = Math.min(gap[0], k), gap[1] = Math.max(gap[1], k);
+  }
+  const gapL = mull(gap[0] - 1), gapR = mull(gap[1] + 1);
+  for (const [a, b] of [[winL, gapL], [gapR, winR]]) box(winMat, b - a, 1.4, 0.05, fx((a + b) / 2), 1.85, front + 0.01);
+  for (let k = 0; k <= 12; k++) if (k < gap[0] || k > gap[1]) box(steel, 0.12, 1.45, 0.08, fx(mull(k)), 1.85, front + 0.03);
   const inside = std({ color: 0x1a1218, roughness: 0.9 });
   box(inside, D0.w - 2, 1.05, 0.5, D0.x, 0.55, front - 1.6); // counter
   for (let k = 0; k < 10; k++) {
@@ -146,7 +156,10 @@ export function makeEndLot(mats, PARK_X, map) {
   box(glowMat(0xfff2d8, 1.4), D0.w - 2, 0.08, 0.6, D0.x, 3.0, front - 1.2); // ceiling light strip
   // entrance with an awning
   const door = glowMat(0xfff0dc, 1.1);
-  box(door, 1.5, 2.3, 0.06, fx(-6.2), 1.2, front + 0.04);
+  box(door, DOOR.w, DOOR.h, 0.06, fx(DOOR.x), DOOR.h / 2 + 0.05, front + 0.07);
+  for (const s of [-1, 1]) box(steel, 0.12, DOOR.h + 0.12, 0.1, fx(DOOR.x + s * (DOOR.w / 2 + 0.06)), (DOOR.h + 0.12) / 2, front + 0.08); // jambs
+  box(steel, DOOR.w + 0.24, 0.12, 0.1, fx(DOOR.x), DOOR.h + 0.11, front + 0.08); // head
+  box(steel, 0.04, DOOR.h - 0.3, 0.03, fx(DOOR.x), DOOR.h / 2 + 0.05, front + 0.11); // split between the two leaves
   for (let k = 0; k < 6; k++) box(std({ color: k % 2 ? 0xf3f0ea : 0xe0507e, roughness: 0.7 }), 0.5, 0.08, 1.6, fx(-7.45 + k * 0.5), 2.75, front + 0.8);
   // sidewalk in front
   box(std({ color: 0x8a8790, roughness: 0.9 }), D0.w + 4, 0.14, 2.6, D0.x, 0.07, front + 1.3);

@@ -323,12 +323,10 @@ def body_x(y, z):
 
 
 FRONT_Y, REAR_Y = 1.40, -1.42
-# sides: skirts, door seams, handles, mirrors, a side intake
+# sides: skirts, door seams, handles, mirrors (no intake ahead of the rear arch: the flank stays clean)
 SKIRT_Z = (0.24, 0.34)
 skirt_y0 = min(arch_edge_y(REAR_Y, z, 1) for z in SKIRT_Z) + 0.02  # between the arches, not into them
 skirt_y1 = max(arch_edge_y(FRONT_Y, z, -1) for z in SKIRT_Z) - 0.02
-INTAKE_Z, INTAKE_H, INTAKE_L = 0.58, 0.12, 0.28
-intake_y = min(arch_edge_y(REAR_Y, z, 1) for z in (INTAKE_Z - INTAKE_H / 2, INTAKE_Z + INTAKE_H / 2)) + 0.07 + INTAKE_L / 2
 for sx in (-1, 1):
     x = sx * 0.972
     d.box("lower", (0.04, skirt_y1 - skirt_y0, 0.1), (sx * 0.955, (skirt_y0 + skirt_y1) / 2, 0.29), r=0.015)  # skirt
@@ -336,10 +334,6 @@ for sx in (-1, 1):
         d.box("lower", (0.006, 0.012, 0.5), (x, sy, 0.56))  # door seams
     d.box("lower", (0.006, 1.37, 0.012), (x, 0.265, 0.31))
     d.box("chrome", (0.02, 0.16, 0.03), (x + sx * 0.008, -0.25, 0.7), r=0.008)  # handle
-    # intake ahead of the rear arch (7 cm clear of the opening, so the arch lip never crosses it)
-    d.box("lower", (0.012, INTAKE_L, INTAKE_H), (x, intake_y, INTAKE_Z), r=0.01)
-    for k in range(3):
-        d.box("body", (0.016, INTAKE_L - 0.02, 0.012), (x + sx * 0.004, intake_y, INTAKE_Z - 0.035 + k * 0.035))
     # mirror on a stalk at the base of the A pillar
     mz = lerp(BODY, 0.85)[3]
     d.box("lower", (0.12, 0.04, 0.03), (sx * 0.92, 0.85, mz + 0.03))

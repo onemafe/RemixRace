@@ -12,10 +12,11 @@ import { toonUniforms } from '../render/toon.js';
 const C = (hex) => new THREE.Color(hex);
 
 // Sky keyframes by beat, one set per light theme (src/theme.js); the sky is the crossfade of both.
-// The dawn: over the city (the peak, its fireworks) the sky only drifts on from the blue hour (352..384);
-// it brightens from the city's edge (384, out onto the beach road) in one long ramp that lands as the
-// end card comes up (457 = edit beat 345), then pales a little more to the end. (It used to brighten
-// fastest right at the city's edge, the 352..420 ramp at its steepest there: a quick flare.)
+// The dawn is one long ramp from drop 2 in the city (256) to the moment we stop in the lot (431): the
+// blue hour (352) is a waypoint on it (via), not a stop. Keys are eased per run, from one key that isn't a
+// waypoint to the next, and passed through linearly in between, so the sky doesn't pause at the start of
+// the peak and then rush across the city's edge (it did: two eased segments, the second at its steepest
+// right as we left the city). After the stop it pales a little more to the end.
 // pink: a deep-blue night with a mauve glow low on the horizon (the toon reference: blue sky, clouds lit
 //       pink), then the pink dawn
 const PINK_KEYS = [
@@ -23,9 +24,8 @@ const PINK_KEYS = [
   { b: 128, top: 0x030822, mid: 0x0e2250, hor: 0x3a4a86, hemiS: 0x5a74b8, hemiG: 0x100a10, hemiI: 0.65, key: 0xb8ccf4, keyI: 0.08, stars: 1 },
   { b: 192, top: 0x070c30, mid: 0x222a66, hor: 0x7a4a86, hemiS: 0x6a6cb0, hemiG: 0x140a14, hemiI: 0.7, key: 0xc8bce8, keyI: 0.08, stars: 0.85 },
   { b: 256, top: 0x0c1544, mid: 0x34337a, hor: 0xd8608e, hemiS: 0x8070c0, hemiG: 0x1c0c18, hemiI: 0.75, key: 0xffb8d0, keyI: 0.12, stars: 0.6 },
-  { b: 352, top: 0x253a86, mid: 0x8656a6, hor: 0xff9466, hemiS: 0xb08cff, hemiG: 0x2a1424, hemiI: 0.8, key: 0xffc49a, keyI: 0.7, stars: 0.25 },
-  { b: 384, top: 0x2d4c97, mid: 0x9966ab, hor: 0xffa06c, hemiS: 0xae99ff, hemiG: 0x2d1826, hemiI: 0.85, key: 0xffc89c, keyI: 0.8, stars: 0.2 },
-  { b: 457, top: 0x4f95dc, mid: 0xe7a6bd, hor: 0xffcf86, hemiS: 0xa8ccff, hemiG: 0x3a2630, hemiI: 1.05, key: 0xffd6a6, keyI: 1.2, stars: 0 },
+  { b: 352, via: true, top: 0x253a86, mid: 0x8656a6, hor: 0xff9466, hemiS: 0xb08cff, hemiG: 0x2a1424, hemiI: 0.8, key: 0xffc49a, keyI: 0.7, stars: 0.25 },
+  { b: 431, top: 0x4f95dc, mid: 0xe7a6bd, hor: 0xffcf86, hemiS: 0xa8ccff, hemiG: 0x3a2630, hemiI: 1.05, key: 0xffd6a6, keyI: 1.2, stars: 0 },
   { b: 520, top: 0x67b2ee, mid: 0xf6c9c2, hor: 0xffecbe, hemiS: 0xb8d8ff, hemiG: 0x40302c, hemiI: 1.15, key: 0xffe2b8, keyI: 1.35, stars: 0 },
 ];
 // warm: a plain deep-blue night, a faint orange town glow low on the horizon, then a peach dawn
@@ -34,9 +34,8 @@ const WARM_KEYS = [
   { b: 128, top: 0x02060f, mid: 0x0c1c3a, hor: 0x2f4468, hemiS: 0x5a78a8, hemiG: 0x120c08, hemiI: 0.65, key: 0xc0d0ec, keyI: 0.08, stars: 1 },
   { b: 192, top: 0x050a1c, mid: 0x18244a, hor: 0x5a4458, hemiS: 0x6a74a0, hemiG: 0x160e08, hemiI: 0.7, key: 0xd0c8d8, keyI: 0.08, stars: 0.85 },
   { b: 256, top: 0x0a1230, mid: 0x26305a, hor: 0x9a5a48, hemiS: 0x7a80a8, hemiG: 0x1c1008, hemiI: 0.75, key: 0xffc8a0, keyI: 0.12, stars: 0.6 },
-  { b: 352, top: 0x22386e, mid: 0x7a6a8a, hor: 0xffa060, hemiS: 0xa898b8, hemiG: 0x2a180c, hemiI: 0.8, key: 0xffc49a, keyI: 0.7, stars: 0.25 },
-  { b: 384, top: 0x2b4982, mid: 0x8e788e, hor: 0xffa968, hemiS: 0xa8a1c2, hemiG: 0x2d1b0e, hemiI: 0.85, key: 0xffc89c, keyI: 0.8, stars: 0.2 },
-  { b: 457, top: 0x4f8fd0, mid: 0xe0b0a0, hor: 0xffcf86, hemiS: 0xa8c4e8, hemiG: 0x3a2818, hemiI: 1.05, key: 0xffd6a6, keyI: 1.2, stars: 0 },
+  { b: 352, via: true, top: 0x22386e, mid: 0x7a6a8a, hor: 0xffa060, hemiS: 0xa898b8, hemiG: 0x2a180c, hemiI: 0.8, key: 0xffc49a, keyI: 0.7, stars: 0.25 },
+  { b: 431, top: 0x4f8fd0, mid: 0xe0b0a0, hor: 0xffcf86, hemiS: 0xa8c4e8, hemiG: 0x3a2818, hemiI: 1.05, key: 0xffd6a6, keyI: 1.2, stars: 0 },
   { b: 520, top: 0x67b2ee, mid: 0xf2d0b8, hor: 0xffecbe, hemiS: 0xb8d8ff, hemiG: 0x40302c, hemiI: 1.15, key: 0xffe2b8, keyI: 1.35, stars: 0 },
 ];
 const prep = (keys) => keys.map((k) => ({ ...k, top: C(k.top), mid: C(k.mid), hor: C(k.hor), hemiS: C(k.hemiS), hemiG: C(k.hemiG), key: C(k.key) }));
@@ -78,10 +77,16 @@ function biomeColors(id) {
 }
 
 const MOON = { az0: -0.16, el0: 0.2, az1: 0.5, el1: -0.07, b1: 400 }; // drifts right and sets
-// rises over the sea (left), in step with the sky's dawn ramp: it clears the horizon (sunUp, which
-// lights the scene) from the city's edge (384) to the end card (~457); b1 lies past the song's end
-// (511), where it stands at about el1
-const SUN = { az: -0.3, el0: -0.12, el1: 0.13, b0: 378, b1: 518 };
+// rises over the sea (left), in step with the sky's dawn ramp. Elevation (rad) by beat, linear between
+// the points: from -0.1 to 0.06 it clears the horizon, which is sunUp (it lights the scene: an even
+// eased ramp from late drop 2 in the city, 282, to our stop in the lot, 431), then it climbs on slowly
+const SUN = { az: -0.3 };
+const SUN_EL = [
+  [256, -0.13],
+  [282, -0.1],
+  [431, 0.06],
+  [511, 0.13],
+];
 const R = 780;
 // the sky's key hands over from the moon (set by then) to the sun as the sun nears the horizon: a
 // crossfade over these sun elevations (rad), not a switch (the clouds flared up with sunlight at once
@@ -116,14 +121,37 @@ export class Atmosphere {
     return this.w.map ? this.w.map.S(b) : b;
   }
 
-  // sky keys at this beat for one theme's set, into out (colours) + returned scalars
+  // the sun's elevation at this beat (SUN_EL)
+  _sunEl(beat) {
+    const s = this._S(beat);
+    let i = 0;
+    while (i < SUN_EL.length - 2 && beat >= SUN_EL[i + 1][0]) i++;
+    const [b0, e0] = SUN_EL[i];
+    const [b1, e1] = SUN_EL[i + 1];
+    const f = THREE.MathUtils.clamp((s - this._S(b0)) / (this._S(b1) - this._S(b0)), 0, 1);
+    return THREE.MathUtils.lerp(e0, e1, f);
+  }
+
+  // sky keys at this beat for one theme's set, into out (colours) + returned scalars. The run of keys
+  // around the beat (between two keys that aren't waypoints) is eased as a whole; the eased position
+  // then falls between two of its keys, which are blended linearly.
   _sampleSet(KEYS, beat, out) {
+    const S = (b) => this._S(b);
     let i = 0;
     while (i < KEYS.length - 2 && beat >= KEYS[i + 1].b) i++;
-    const a = KEYS[i];
-    const b = KEYS[i + 1];
-    let f = THREE.MathUtils.clamp((this._S(beat) - this._S(a.b)) / (this._S(b.b) - this._S(a.b)), 0, 1);
-    f = f * f * (3 - 2 * f);
+    let r0 = i;
+    while (r0 > 0 && KEYS[r0].via) r0--;
+    let r1 = i + 1;
+    while (r1 < KEYS.length - 1 && KEYS[r1].via) r1++;
+    const s0 = S(KEYS[r0].b);
+    const s1 = S(KEYS[r1].b);
+    let e = THREE.MathUtils.clamp((S(beat) - s0) / (s1 - s0), 0, 1);
+    e = s0 + e * e * (3 - 2 * e) * (s1 - s0); // eased position in the run (edit beats)
+    let j = r0;
+    while (j < r1 - 1 && e >= S(KEYS[j + 1].b)) j++;
+    const a = KEYS[j];
+    const b = KEYS[j + 1];
+    const f = THREE.MathUtils.clamp((e - S(a.b)) / (S(b.b) - S(a.b)), 0, 1);
     for (const k of Object.keys(out)) out[k].copy(a[k]).lerp(b[k], f);
     return {
       hemiI: THREE.MathUtils.lerp(a.hemiI, b.hemiI, f),
@@ -159,8 +187,7 @@ export class Atmosphere {
     const maz = THREE.MathUtils.lerp(MOON.az0, MOON.az1, mk);
     const mel = THREE.MathUtils.lerp(MOON.el0, MOON.el1, mk);
     dirFrom(maz, mel, this.moonDir);
-    const sk = THREE.MathUtils.clamp((this._S(beat) - this._S(SUN.b0)) / (this._S(SUN.b1) - this._S(SUN.b0)), 0, 1);
-    const sel = THREE.MathUtils.lerp(SUN.el0, SUN.el1, Math.sin((sk * Math.PI) / 2));
+    const sel = this._sunEl(beat);
     dirFrom(SUN.az, sel, this.sunDir);
     w.moon.position.copy(this.moonDir).multiplyScalar(R);
     w.halo.position.copy(this.moonDir).multiplyScalar(R * 1.01);

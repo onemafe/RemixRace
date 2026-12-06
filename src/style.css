@@ -144,6 +144,9 @@ body.warm #cinema .steer-hint.r { background: linear-gradient(to left, rgba(240,
   /* (the WebGL picture fills the element's box, so no borders here: the outline is outside the box) */
   #news { top: calc(env(safe-area-inset-top) + 8px); left: 8px; right: 8px; width: auto; }
   #news .news-live, #news .news-bug, #news .news-ticker { font-size: 11px; }
+  /* the pause button sits over the top left corner (it keeps its place on air): the label starts
+     right of it (the button: 12px from the screen's edge, 38px wide; the screen: 8px in) */
+  #news .news-live { left: 52px; }
 }
 
 /* warm light theme (theme.js, dev only): the title and the beat flash follow the sodium palette */
@@ -328,10 +331,8 @@ svg.defs { position: absolute; width: 0; height: 0; }
 #pauseBtn span { display: block; width: 34%; height: 40%; background: linear-gradient(90deg, var(--plum) 0 32%, transparent 32% 68%, var(--plum) 68%); }
 #pauseBtn:hover { transform: rotate(-6deg); }
 #pauseBtn.hidden { display: none; }
-/* upright phone on air: the news screen spans the top, the button steps below it */
-@media (pointer: coarse) and (orientation: portrait) {
-  body:has(#news.on) #pauseBtn { top: calc(env(safe-area-inset-top) + 16px + (100vw - 16px) * 9 / 16); }
-}
+/* (upright phone on air: the button stays put, over the news screen's top left corner; the screen's
+   "live" label moves aside for it: #news .news-live above) */
 /* computers: the steering hint, a torn white strip in the upper part (the car stays clear) */
 #keyHint {
   position: fixed;
@@ -343,7 +344,8 @@ svg.defs { position: absolute; width: 0; height: 0; }
   align-items: center;
   gap: 12px;
   white-space: nowrap;
-  padding: 16px 28px;
+  /* the sides clear the torn edge's notches (in by ~4% of the width at mid height) */
+  padding: 16px 2.4em;
   font: 600 clamp(16px, 1.75vw, 26px) Rubik, system-ui, sans-serif;
   color: var(--plum);
   opacity: 0;
